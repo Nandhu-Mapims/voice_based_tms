@@ -1,0 +1,33 @@
+{
+  "name": "voice-ticket-system",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "worker",
+    "client"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w server",
+    "dev:client": "npm run dev -w client",
+    "dev:worker": "npm run dev -w worker",
+    "test": "npm test --workspaces --if-present",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "build": "npm run build -w client",
+    "check": "npm run lint && npm run format:check && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@eslint-react/eslint-plugin": "^5.30.8",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
+    "typescript": "^6.0.3"
+  }
+}

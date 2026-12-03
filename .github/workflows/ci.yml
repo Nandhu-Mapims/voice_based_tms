@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: voice-ticket-system
+
+jobs:
+  check:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8.0
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      # Enables the database integration tests in server/test.
+      TEST_MONGO_URI: mongodb://localhost:27017
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: voice-ticket-system/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+
+  images:
+    name: Docker images and compose files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate compose files
+        env:
+          MONGO_ROOT_USER: ci
+          MONGO_ROOT_PASSWORD: ci
+          MONGO_APP_USER: ci
+          MONGO_APP_PASSWORD: ci
+          JWT_SECRET: ci-only-placeholder-not-a-secret-0000
+          SITE_ADDRESS: localhost
+        run: |
+          docker compose -f compose.yaml config --quiet
+          docker compose -f compose.staging.yaml config --quiet
+      - run: docker build --target server -t voice-tickets-server:ci .
+      - run: docker build --target worker -t voice-tickets-worker:ci .
+      - run: docker build --target web -t voice-tickets-web:ci .

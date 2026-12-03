@@ -1,0 +1,17 @@
+{
+  "name": "@vts/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./config": "./src/config.js",
+    "./logger": "./src/logger.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "pino": "^10.4.0"
+  }
+}

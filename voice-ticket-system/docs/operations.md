@@ -1,0 +1,78 @@
+# Operations: staging deployment, backup and restore, secrets
+
+All commands run from `voice-ticket-system/` on the server, using `compose.staging.yaml`. To keep them short, define a shell alias first:
+
+```sh
+alias dc='docker compose -f compose.staging.yaml'
+```
+
+## Deploy or update
+
+1. Copy `.env.example` to `.env` and fill in every value. Generate passwords and `JWT_SECRET` as random hex, because characters such as `@` or `:` break the MongoDB URI. The file must be readable only by the deployment account (`chmod 600 .env`).
+2. Choose TLS with `CADDY_TLS`:
+   - `internal`: Caddy's own CA, which browsers warn about.
+   - An email address: Let's Encrypt, which needs public DNS for `SITE_ADDRESS` and inbound ports 80/443.
+   - `/certs/cert.pem /certs/key.pem`: the hospital's certificate, placed in `deploy/certs/`.
+3. Take a backup if the database already holds data (see below).
+4. Start the stack with `dc up -d --build`. The `migrate` service applies pending migrations and exits, and the API starts only if it succeeded. Check with `dc ps` and `dc logs migrate server`.
+5. On the very first deployment, create the admin. Run this in a shell that has `BOOTSTRAP_ADMIN_ID` and `BOOTSTRAP_ADMIN_PASSWORD` set, then clear them:
+
+   ```sh
+   dc run --rm --no-deps -e BOOTSTRAP_ADMIN_ID -e BOOTSTRAP_ADMIN_PASSWORD server node src/bootstrap-admin.js
+   ```
+
+6. Apply reviewed master data, if any. Place the file in `server/seeds/` before building, then:
+
+   ```sh
+   dc run --rm --no-deps server node src/seed.js seeds/<file>.json
+   ```
+
+**Notes**
+
+- **Ports:** only Caddy publishes ports (`HTTP_PORT`, `HTTPS_PORT`). MongoDB is on an internal network with no route to the host or the internet. `/health/live` and `/health/ready` are not routed by Caddy; the container health checks use them.
+- **Redirect:** if `HTTPS_PORT` is not 443, Caddy's HTTP→HTTPS redirect still points to 443. Open the HTTPS port directly, or put the stack behind the server's existing reverse proxy.
+- **Log rotation:** logs are JSON on stdout (`dc logs -f server`). Configure Docker log rotation on the host (`max-size` and `max-file` in `/etc/docker/daemon.json`).
+
+## Backup
+
+The dump runs inside the MongoDB container as root, using the credentials the container already holds, so no password appears on the host command line. It streams a compressed archive to the host:
+
+```sh
+mkdir -p backups
+dc exec -T mongo sh -c 'mongodump --quiet --archive --gzip --db "$MONGO_APP_DB" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' \
+  > "backups/voice_tickets-$(date +%Y%m%d-%H%M).archive.gz"
+```
+
+Copy backups off the server, keep them encrypted with restricted access, and follow the retention period agreed under Phase 9 of the plan. Scheduling, for example with cron, is set up with IT during Phase 9. Also back up the `caddy_data` volume, which holds certificates and Caddy's internal CA.
+
+## Restore test (into an isolated stack)
+
+Prove each backup can be restored without touching the live stack. Use a separate project name and its own `.env`, for example a copy with different passwords:
+
+```sh
+docker compose -p vts-restore-test --env-file restore-test.env -f compose.staging.yaml up -d mongo
+docker compose -p vts-restore-test --env-file restore-test.env -f compose.staging.yaml exec -T mongo \
+  sh -c 'mongorestore --quiet --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' \
+  < backups/<file>.archive.gz
+docker compose -p vts-restore-test --env-file restore-test.env -f compose.staging.yaml exec -T mongo \
+  sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_APP_DB" --eval "db.getCollectionNames().forEach(c => print(c, db[c].countDocuments()))"'
+docker compose -p vts-restore-test --env-file restore-test.env -f compose.staging.yaml down -v
+```
+
+Compare the counts with the live database, and record the date and result.
+
+To restore over the live database, stop the API first (`dc stop server web`). Then run the same `mongorestore` through `dc exec`, followed by `dc up -d`. Restore is also the only way to roll back a migration.
+
+## Rotating secrets
+
+| Secret                               | How                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JWT_SECRET`                         | Change it in `.env`, then `dc up -d server`. Everyone is signed out.                                                                                                                                                                                                                                                              |
+| `MONGO_APP_PASSWORD`                 | The init script only runs on an empty volume, so change it in MongoDB first: `dc exec mongo sh -c 'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin'`, then `db.getSiblingDB("voice_tickets").changeUserPassword("vts_app", "<new>")`. Then update `.env` and `dc up -d`. |
+| `MONGO_ROOT_PASSWORD`                | Same, with `db.getSiblingDB("admin").changeUserPassword("<root user>", "<new>")`. Then update `.env` and `dc up -d mongo`.                                                                                                                                                                                                        |
+| `SARVAM_API_KEY`                     | Change it in `.env`, then `dc up -d server`.                                                                                                                                                                                                                                                                                      |
+| An account password (admin included) | `dc run --rm --no-deps -e SET_PASSWORD_EMPLOYEE_ID -e SET_PASSWORD server node src/set-password.js`. That account's existing sessions end.                                                                                                                                                                                        |
+
+## Rolling back a release
+
+Images are rebuilt from the checked-out commit. To roll back, check out the previous tag and run `dc up -d --build`. Migrations only run forward, so a release whose migration changed data needs the backup taken before deploying.

@@ -1,0 +1,27 @@
+{
+  "_comment": "Development example only. Production departments and categories need the owner sign-off from Phase 0 of the plan.",
+  "departments": [
+    { "code": "IT", "name": "IT" },
+    { "code": "MAINT", "name": "Maintenance" }
+  ],
+  "categories": [
+    {
+      "code": "IT-EQUIPMENT",
+      "name": "IT equipment",
+      "department": "IT",
+      "keywords": ["printer", "printing", "computer", "monitor", "keyboard", "network", "internet"]
+    },
+    {
+      "code": "MAINT-ELECTRICAL",
+      "name": "Electrical",
+      "department": "MAINT",
+      "keywords": ["power", "electricity", "light", "fan", "socket"]
+    },
+    {
+      "code": "MAINT-AIRCON",
+      "name": "Air conditioning",
+      "department": "MAINT",
+      "keywords": ["air conditioner", "aircon", "not cooling"]
+    }
+  ]
+}

@@ -1,0 +1,135 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Repository layout
+
+- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phase 1 (foundation) is done.
+- `voice-ticket-system/` is the app. All paths below are relative to it unless they start with `.github/`.
+- The Git root is this folder (branch `main`). CI is defined in `.github/workflows/ci.yml` and runs with `voice-ticket-system` as its working directory.
+- `Voice_Ticket_System_Starter.zip` is the original prototype, kept for reference and ignored by Git.
+
+## Commands
+
+The app is an npm workspace (`shared`, `server`, `worker`, `client`) with **one root lockfile**. Run `npm install` in `voice-ticket-system/` only, and add dependencies with `npm install <pkg> -w <workspace>`. Requires Node 22+ and Docker for MongoDB. The README covers first-time setup: the dev MongoDB, `.env` files and admin bootstrap.
+
+```sh
+npm run check                       # lint + format:check + all tests + client build (same as CI)
+npm run lint                        # ESLint, --max-warnings=0
+npm run format                      # Prettier write
+npm test                            # all workspaces (node:test)
+npm test -w server
+# single file / single test: run inside server/ (or shared/)
+node --test test/app.test.js
+node --test --test-name-pattern="rate limited" test/app.test.js
+
+docker compose up -d                # dev MongoDB only, 127.0.0.1:27017; needs .env from .env.example
+npm run dev:server                  # API on :2005 (node --watch)
+npm run dev:client                  # Vite on :5173, proxies /api to :2005
+npm run migrate -w server           # apply migrations; migrate:status to list
+npm run seed -w server -- seeds/example.json
+npm run bootstrap-admin -w server   # env BOOTSTRAP_ADMIN_ID / BOOTSTRAP_ADMIN_PASSWORD
+npm run set-password -w server      # env SET_PASSWORD_EMPLOYEE_ID / SET_PASSWORD; ends that user's sessions
+```
+
+`server/test/database.integration.test.js` is skipped unless `TEST_MONGO_URI` is set. It needs an account that can create and drop databases, so the limited app user is not enough; CI provides one. Staging is `compose.staging.yaml`, and the runbook in `docs/operations.md` covers deploy, backup and restore, and secret rotation.
+
+## Architecture
+
+**`shared/`**: `config.js` is the only place that reads environment variables.
+- `loadConfig(env, { requireJwtSecret })` validates everything, reports all problems at once, and returns a frozen object.
+- Every new setting goes here and into `server/.env.example`. Do not read `process.env` elsewhere, except in the admin scripts' own inputs.
+- `logger.js` builds the pino logger with redaction.
+
+**`server/src/`**
+- `app.js`: `createApp({ config, logger })` builds the Express app **without connecting to MongoDB**. Tests use it directly. `index.js` loads config, connects, listens and shuts down gracefully.
+- Middleware order:
+  1. pino-http, which sets the request ID (reusing a valid `X-Request-Id`), logs only method, URL and status, and ignores `/health/*`
+  2. helmet
+  3. `/health/live` and `/health/ready` (the latter pings Mongo)
+  4. the `/api` router: CORS (same-origin unless `CLIENT_ORIGIN` lists origins), a 100 kB JSON limit, a per-IP rate limit, then the route modules
+- Route modules in `routes/` each export `xRoutes({ config, requireAuth, ... })`:
+  - `identity.js` (login, with per-account+IP and per-IP limiters on failures)
+  - `transcription.js`
+  - `tickets.js`
+  - `masters.js` (admin only)
+- Error handler: it maps multer, bad-JSON, oversize, `CastError`, `ValidationError` and duplicate-key errors to 4xx. Anything else becomes a 500, and the error is attached to `res.err` so pino-http logs it once. Responses include `requestId`.
+- `auth.js`: JWTs are HS256, 8 h, with payload `{ sub, sv }`. `requireAuth` reloads the employee and rejects the token if the account is inactive or `sv` no longer matches `Employee.sessionVersion`. Incrementing `sessionVersion` ends all of that user's sessions.
+- `models.js`: Mongoose models `Department`, `Employee`, `Category` (unique `code`), and `Ticket`.
+  - Roles are `EMPLOYEE | HOD | ADMIN`.
+  - Ticket statuses are `TRIAGE | ASSIGNED | IN_PROGRESS | RESOLVED | CLOSED`.
+  - History is an embedded `events[]` array.
+- **Indexes are declared twice**, in `models.js` for development auto-indexing and in `migrations/` for production, where `MONGO_AUTO_INDEX` is false. Change both, and use Mongoose's default index names.
+- Migrations: `migrations.js` is the runner and `migrate.js` the CLI. Files are named `migrations/NNN-name.js` and export `description` and `up(db)`.
+  - They run forward only, behind a lock document, and the file checksum is recorded.
+  - MongoDB is standalone with no transactions, so every `up` must be safe to re-run.
+  - Never edit a migration that has already been applied.
+- `seeds.js` upserts departments and categories by code and writes only when something changed. HoDs are not seeded.
+- Scripts (`migrate`, `seed`, `bootstrap-admin`, `set-password`) use `cli.js`'s `runScript`, which connects with `autoIndex: false`.
+- `routing.js` contains `suggestRoute`, a pure function: substring keyword scoring. It returns `null` (triage) on no match, a tie, or a department that is inactive or has no HoD.
+
+**Ticket lifecycle**
+1. `POST /api/tickets` routes the ticket and copies the department's `hod` onto it (`AUTO` + `ASSIGNED`), or sends it to `TRIAGE`. Because of that copy, changing a department's HoD does not move open tickets.
+2. `PATCH /tickets/:id/route` (admin) assigns a department.
+3. `PATCH /tickets/:id/status` allows these transitions:
+   - HoD/admin: `ASSIGNED→IN_PROGRESS→RESOLVED`, and `RESOLVED→IN_PROGRESS`
+   - requester: `RESOLVED→CLOSED`
+4. Visibility is enforced by the `GET /tickets` query filter.
+
+**`client/src/main.jsx`**: a single `App` component (prototype UI, to be rebuilt in Phase 3).
+- `apiRequest` and `loadTickets` are module-level helpers. The JWT is kept in `sessionStorage`.
+- It uses the automatic JSX runtime (`vite.config.js`), so files do not import `React`.
+- It calls same-origin `/api`: Vite proxies it in development, and Caddy routes it in staging.
+
+**`worker/`**: connects to MongoDB and does nothing else yet. The Phase 7 outbox, notifications and SLA jobs belong here.
+
+**Deployment (`compose.staging.yaml`, `Dockerfile` targets `server | worker | web`)**
+- `mongo` is on an internal network and runs `deploy/mongo-init` once, which creates a `readWrite` app user.
+- `migrate` is a one-off job that must succeed before `server` starts.
+- `server` uses `TRUST_PROXY=1` and is health-checked with `/health/ready`.
+- `web` is Caddy with the built client. It provides HTTPS, CSP and other headers, routes `/api` to the server, and does not expose `/health`. Only `web` publishes ports.
+
+## Rules from the plan to preserve when extending
+
+**Routing**
+- Route by what the issue is, never by the requester's home department or by location words. For example, "emergency lab printer" goes to IT.
+- Anything uncertain goes to triage, with the candidates and the reason. Never choose one department silently.
+- Any later AI classifier only *suggests* `{category_code, department_code, confidence, rationale}`. Validate every suggestion against the active masters.
+- Do not hardcode a universal confidence threshold.
+
+**Speech**
+- The synchronous Sarvam endpoint accepts at most 30 seconds of audio. Cap recording below that in the UI and verify duration on the server.
+- Text submission must keep working whenever Sarvam fails.
+- Never store or log raw audio.
+
+**Authorization**
+- Check permissions in the API on every read and mutation, including exports, search, attachments, and notification details.
+- Restricted categories (such as HR/payroll) must not leak to other HoDs, general admins, charts, or exports.
+
+**Audit**
+- Every state, owner, or priority change is recorded as an event with actor, time, old and new value, and reason.
+- Resolved is not Closed until the employee confirms, or until an approved timeout policy is applied and recorded.
+
+**Notifications**
+- Use an outbox plus the worker. Submitting a ticket must never depend on WATI.
+- Handle webhooks idempotently.
+- Keep HR details and patient identifiers out of WhatsApp messages.
+
+**Data**
+- Employee imports upsert on employee ID and show a preview before committing.
+- Leavers are disabled, never deleted.
+- Make production data changes through migrations and seeds only.
+- Keep patient identifiers, passwords, tokens, and audio out of logs and ticket fields.
+
+**Vendors**
+- Re-check Sarvam and WATI limits and endpoints against current documentation before changing integration code (links in §8 of the plan).
+
+## Known gaps (plan §7 backlog)
+
+- No 30-second recording cap. The client always labels the blob `audio/webm`, and `sarvam.js` hardcodes the filename `ticket.webm`.
+- Still to build:
+  - password reset or SSO
+  - `INFO_REQUESTED`, transfer, reopen, and assignee states
+  - old/new values on events, and restricted tickets
+  - the HR import, the master-data UI, notifications, and reports
+- Rate limits use the in-memory store, which only works with a single API instance.

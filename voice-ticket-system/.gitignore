@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+*.log
+# Database backups and TLS keys must never be committed.
+backups/
+deploy/certs/*
+!deploy/certs/README.md

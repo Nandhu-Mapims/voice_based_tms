@@ -1,0 +1,5 @@
+node_modules/
+.env
+*.log
+# Original prototype archive; its contents live in voice-ticket-system/.
+Voice_Ticket_System_Starter.zip

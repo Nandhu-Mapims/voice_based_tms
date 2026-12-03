@@ -1,0 +1,31 @@
+# Development: MongoDB only. Run the API, worker and client with npm on the host (see README).
+#   cp .env.example .env    # set the MongoDB passwords
+#   docker compose up -d
+# The app user is created only when the volume is first initialised; to start over,
+# `docker compose down -v` (this deletes the development data).
+name: voice-tickets-dev
+
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?Set MONGO_ROOT_USER in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}
+      MONGO_APP_DB: ${MONGO_APP_DB:-voice_tickets}
+      MONGO_APP_USER: ${MONGO_APP_USER:?Set MONGO_APP_USER in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in .env}
+    # Reachable from this machine only.
+    ports:
+      - '127.0.0.1:${MONGO_DEV_PORT:-27017}:27017'
+    volumes:
+      - mongo_data:/data/db
+      - ./deploy/mongo-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand({ ping: 1 }).ok']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mongo_data:
