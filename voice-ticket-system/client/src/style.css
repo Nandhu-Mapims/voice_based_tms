@@ -614,6 +614,48 @@ label.compact {
   background: #e3f4e8;
   color: #1f6b3a;
 }
+.priority-high {
+  background: var(--color-accent-light);
+  color: var(--color-accent-hover);
+}
+.priority-urgent {
+  background: var(--color-accent-hover);
+  color: var(--text-on-brand);
+}
+.badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.triage-reason {
+  font-style: italic;
+}
+.routing-info {
+  margin: 16px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+.candidates {
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.route-box {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  width: 100%;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .status-closed {
   background: #ececec;
   color: #4b4b4b;

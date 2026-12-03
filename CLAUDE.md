@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository layout
 
-- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phases 1 (foundation), 2 (masters: HR import, departments/HoDs, categories) 3 (sign-in and ticket intake UI) and 4 (Sarvam voice integration) are done.
+- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phases 1 (foundation), 2 (masters: HR import, departments/HoDs, categories) 3 (sign-in and ticket intake UI), 4 (Sarvam voice integration) and 5 (classification and department routing) are done.
 - `voice-ticket-system/` is the app. All paths below are relative to it unless they start with `.github/`.
 - The Git root is this folder (branch `main`). CI is defined in `.github/workflows/ci.yml` and runs with `voice-ticket-system` as its working directory.
 - `Voice_Ticket_System_Starter.zip` is the original prototype, kept for reference and ignored by Git.
@@ -91,25 +91,32 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
   - Never edit a migration that has already been applied.
 - `seeds.js` upserts departments and categories by code and writes only when something changed. HoDs are not seeded.
 - Scripts (`migrate`, `seed`, `bootstrap-admin`, `set-password`) use `cli.js`'s `runScript`, which connects with `autoIndex: false`.
-- `routing.js`:
-  - `ownerOf(department)` returns the active primary HoD, else the active backup, else `null`. The department must be populated with `DEPARTMENT_OWNER_POPULATE`, because an unpopulated reference counts as no owner.
-  - `suggestRoute` is substring keyword scoring. It returns `null` (triage) on no match, a tie, or no owner.
+- `routing/`: department routing.
+  - `owner.js`: `ownerOf(department)` returns the active primary HoD, else the active backup, else `null`. The department must be populated with `DEPARTMENT_OWNER_POPULATE`, because an unpopulated reference counts as no owner.
+  - `engine.js` is pure: `compileRules({ settings, categories })` then `routeText(compiled, text, { serviceStopped })`. It normalises text (NFKC, lower case, `a/c`→`ac`), replaces spelling/transliteration variants, matches keywords on whole words (English plurals; a Tamil term also matches words that start with it, for case endings), lets a longer phrase claim its words, and ignores single-word keywords that are place words. Department score = sum of matched phrase lengths, each term counted once. It returns `decision` (`AUTO` or `TRIAGE` with a reason from `TRIAGE_REASONS`), `suggestion`, `candidates` with matched terms, `location`, `priority` and `priorityReasons`. Order of reasons: `NO_MATCH`, `MULTIPLE_ISSUES` (clauses split at punctuation and "and/also" point to different departments), `LOW_SCORE`, `AMBIGUOUS` (lead below `minLead`; a tie always), `MANUAL_CATEGORY` (`Category.autoRoute: false`), `NO_OWNER`. Urgent words and `serviceStopped=YES` only raise the priority.
+  - `settings.js`: defaults and validation for the admin settings (`mode` SUGGEST|AUTO, default SUGGEST; `minScore`, `minLead`, place words, urgent words, variants, `classifier.enabled`), stored in `Setting` `routing.settings`.
+  - `service.js`: `currentRules({ actor, reason })` loads settings and active categories and publishes a new `RoutingRuleset` version whenever their hash changed (so seeds and direct edits are versioned too; admin routes pass the actor). `routeTicket` applies the mode (`SUGGEST` turns an `AUTO` decision into triage reason `SUGGEST_MODE`) and returns ticket fields including `routingDetail`. `POST /tickets` falls back to `failedRouting` (triage, reason `ERROR`) if routing throws.
+  - `classifier.js`: the optional AI adapter (`createApp({ routingClassifier })`, none wired in). It is asked only for `NO_MATCH`/`LOW_SCORE`/`AMBIGUOUS` when `classifier.enabled`; its answer is validated against active categories and becomes a triage suggestion only, never an assignment.
+  - `metrics.js`: live metrics, corpus evaluation and the review sample. `routes/routing.js` (admin) exposes settings, versions, test, metrics, review, the `RoutingExample` corpus (CSV import/export) and evaluation.
 
 **Ticket lifecycle**
 
-1. `POST /api/tickets` routes the ticket and stores the owner in `ticket.hod` (`AUTO` + `ASSIGNED`), or sends it to `TRIAGE`. When a HoD changes or leaves, `masters/hod.js` moves that person's open tickets in the department to the new owner, or to `TRIAGE`.
+1. `POST /api/tickets` routes the ticket and stores the owner in `ticket.hod` (`AUTO` + `ASSIGNED`, `firstAssignedAt`), or sends it to `TRIAGE`; either way it records `priority` and `routingDetail` (ruleset version, reason, suggestion, candidates). When a HoD changes or leaves, `masters/hod.js` moves that person's open tickets in the department to the new owner, or to `TRIAGE`.
    `POST /tickets/suggest` returns the likely department as a hint (POST keeps issue text out of URLs and logs).
-2. `PATCH /tickets/:id/route` (admin) assigns a department.
+2. `PATCH /tickets/:id/route` (admin) assigns a department (optionally a category; the suggested category is kept when the department matches). Moving an `AUTO` assignment is an override: it needs a reason and sets `routingDetail.overridden`. Every routing decision and review upserts one `RoutingExample` per ticket (the corpus).
 3. `PATCH /tickets/:id/status` allows these transitions:
    - HoD/admin: `ASSIGNED→IN_PROGRESS→RESOLVED`, and `RESOLVED→IN_PROGRESS`
    - requester: `RESOLVED→CLOSED`
-4. Visibility: `GET /tickets` filters by role (`scope=mine` own tickets, `scope=queue` the HoD's or, for admins, all). Single-ticket routes and attachments use `visibleTicket` (requester, the ticket's current HoD, or admin) and answer 404 otherwise.
+4. `priority` and `routingInfo` are returned only to the ticket's HoD and admins.
+5. Visibility: `GET /tickets` filters by role (`scope=mine` own tickets, `scope=queue` the HoD's or, for admins, all). Single-ticket routes and attachments use `visibleTicket` (requester, the ticket's current HoD, or admin) and answer 404 otherwise.
 
 **`client/src/`**
 
 - `main.jsx` is the shell: sign-in (`#/activate` for codes), then the page chosen by `#/<page>[/<param>]`: `new` (intake, default), `mine`, `ticket/<id>`, `queue` (HoD/admin), `account`. Admins also get a second row of tabs for the `admin/*Page.jsx` pages.
 - Every page receives `{ api, user, t, notify }`. `api` is `createApi(token, onUnauthorized)` from `api.js`; a 401 ends the session with a "session ended" notice, and a failed connection is `ApiError` status 0. `t` is the translator from `i18n.js` (English/Tamil for employee screens; admin screens are English only; the Tamil needs native review).
 - `drafts.js` keeps the unsent ticket in localStorage per employee, with its `clientRequestId`. It survives an expired session and is cleared after a successful submit or an explicit sign-out.
+- `routing.jsx` holds the triage reason texts, priority badge and candidate list shared by the ticket pages and `admin/RoutingPage.jsx`.
+- `style.css` takes every colour from the CSS variables at its top (light theme; `data-theme="dark"` on `<html>` switches to dark, but nothing sets it yet).
 - `pages/Recorder.jsx` caps recording at 28 s, checks `/transcribe/status` (disabled while voice is paused), offers Tamil, English, auto-detect and mixed (`ta-IN` + Sarvam `codemix`), and always leaves typing available. The draft keeps the transcription ids and texts so the ticket can carry them and the edit percentage.
 - Data loads in `useEffect` keyed on a `version` counter that each page increments to reload.
 - The JWT is kept in `sessionStorage`.
@@ -173,7 +180,8 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
 - Whether `codemix` or keyterms help, and how good Tamil recognition is, is unproven until the staff test set (`server/speech-samples/`) has been run and reviewed. Sarvam's audio retention is not stated in its docs and must be confirmed with the vendor.
 - Still to build:
   - SSO or a self-service reset channel (codes are admin-issued for now)
-  - `INFO_REQUESTED`, transfer, reopen, and assignee states
+  - `INFO_REQUESTED`, transfer, reopen, and assignee states; changing a ticket's priority
+  - real hospital examples in the routing corpus and release thresholds agreed with pilot owners; automatic routing stays in `SUGGEST` mode until then
   - old/new values on events, and restricted tickets
   - SLA-based "next expected update" (the receipt shows department service hours only), notifications, and reports
 - Rate limits use the in-memory store, which only works with a single API instance.

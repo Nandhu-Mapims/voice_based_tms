@@ -1,0 +1,42 @@
+// Routing explanations shared by the staff ticket screens and the admin Routing page.
+
+export const REASON_TEXT = {
+  NO_MATCH: 'No category keyword matched.',
+  LOW_SCORE: 'The match was weaker than the minimum score.',
+  AMBIGUOUS: 'Two departments matched almost equally.',
+  MULTIPLE_ISSUES: 'The text seems to describe problems for different departments.',
+  MANUAL_CATEGORY: 'This category is always routed by a person.',
+  NO_OWNER: 'The department has no active HoD or backup HoD.',
+  SUGGEST_MODE: 'Automatic assignment is off; the rules only suggest.',
+  ERROR: 'Routing failed, so the ticket was kept for triage.',
+};
+
+export const PRIORITY_LABELS = { NORMAL: 'Normal', HIGH: 'High', URGENT: 'Urgent' };
+
+export function PriorityBadge({ priority }) {
+  if (!priority || priority === 'NORMAL') return null;
+  return (
+    <span className={`badge priority-${priority.toLowerCase()}`}>{PRIORITY_LABELS[priority]}</span>
+  );
+}
+
+/** Departments the rules considered, with their score and the words that matched. */
+export function Candidates({ candidates }) {
+  if (!candidates?.length) return <p>No department matched.</p>;
+  return (
+    <ul className="candidates">
+      {candidates.map((candidate) => (
+        <li key={candidate.departmentId}>
+          <strong>{candidate.departmentName}</strong> <small>score {candidate.score}</small>
+          {candidate.categories?.map((category) => (
+            <div key={category.code ?? category.name}>
+              <small>
+                {category.name}: {category.terms.map((term) => `“${term}”`).join(', ')}
+              </small>
+            </div>
+          ))}
+        </li>
+      ))}
+    </ul>
+  );
+}

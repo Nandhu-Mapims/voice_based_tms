@@ -1,11 +1,22 @@
 import { useEffect, useState } from 'react';
+import { PRIORITY_LABELS } from '../routing.jsx';
 
-const EMPTY = { code: '', name: '', department: '', keywords: '', active: true };
+const EMPTY = {
+  code: '',
+  name: '',
+  department: '',
+  keywords: '',
+  autoRoute: true,
+  priority: 'NORMAL',
+  active: true,
+};
 const toForm = (c) => ({
   code: c.code,
   name: c.name,
   department: c.department?._id ?? '',
   keywords: (c.keywords ?? []).join('\n'),
+  autoRoute: c.autoRoute !== false,
+  priority: c.priority ?? 'NORMAL',
   active: c.active,
 });
 const parseKeywords = (text) =>
@@ -37,6 +48,8 @@ export function CategoriesPage({ api, notify }) {
       name: form.name,
       department: form.department,
       keywords: parseKeywords(form.keywords),
+      autoRoute: form.autoRoute,
+      priority: form.priority,
       active: form.active,
     };
     try {
@@ -64,9 +77,11 @@ export function CategoriesPage({ api, notify }) {
         </button>
       </div>
       <p>
-        Each category belongs to one service department. Keywords and synonyms (English, Tamil,
-        Tanglish) decide routing: a ticket is auto-assigned only when one category clearly matches;
-        anything else goes to triage.
+        Each category belongs to one service department. Keywords and phrases (English, Tamil,
+        Tanglish) decide routing: a phrase of several words counts more than a single word, and a
+        lone place word such as “lab” or “ICU” is ignored. A ticket is assigned only when one
+        department clearly matches; anything else goes to triage. Spelling variants and thresholds
+        are on the Routing page.
       </p>
 
       {editing && (
@@ -115,6 +130,30 @@ export function CategoriesPage({ api, notify }) {
               onChange={(e) => setForm({ ...form, keywords: e.target.value })}
             />
           </label>
+          <div className="grid2">
+            <label>
+              Starting priority
+              <select
+                value={form.priority}
+                onChange={(e) => setForm({ ...form, priority: e.target.value })}
+              >
+                {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.autoRoute}
+              onChange={(e) => setForm({ ...form, autoRoute: e.target.checked })}
+            />
+            Assign automatically when clearly matched (untick for sensitive or easily confused
+            categories: they always go to triage)
+          </label>
           <label className="check">
             <input
               type="checkbox"
@@ -140,6 +179,7 @@ export function CategoriesPage({ api, notify }) {
               <th>Name</th>
               <th>Department</th>
               <th>Keywords</th>
+              <th>Routing</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -161,6 +201,10 @@ export function CategoriesPage({ api, notify }) {
                 <td>{c.name}</td>
                 <td>{c.department?.name}</td>
                 <td>{c.keywords.join(', ')}</td>
+                <td>
+                  {c.autoRoute === false ? 'Always triage' : 'Automatic'}
+                  {c.priority && c.priority !== 'NORMAL' && ` · ${PRIORITY_LABELS[c.priority]}`}
+                </td>
                 <td>{c.active ? 'Active' : 'Inactive'}</td>
               </tr>
             ))}

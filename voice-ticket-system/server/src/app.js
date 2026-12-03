@@ -9,6 +9,7 @@ import { isDatabaseReady } from './db.js';
 import { requireAuth as createRequireAuth } from './auth.js';
 import { identityRoutes } from './routes/identity.js';
 import { transcriptionRoutes } from './routes/transcription.js';
+import { routingRoutes } from './routes/routing.js';
 import { ticketRoutes } from './routes/tickets.js';
 import { masterRoutes } from './routes/masters.js';
 import { importRoutes } from './routes/imports.js';
@@ -68,10 +69,11 @@ function loginLimiters(settings) {
 
 /**
  * Builds the Express app without connecting to MongoDB, so tests can exercise it directly.
- * @param {{ config: ReturnType<typeof import('@vts/shared/config').loadConfig>, logger: import('pino').Logger, speechClient?: { transcribe: Function } }} deps
- *   speechClient replaces the Sarvam client in tests.
+ * @param {{ config: ReturnType<typeof import('@vts/shared/config').loadConfig>, logger: import('pino').Logger, speechClient?: { transcribe: Function }, routingClassifier?: { name: string, version: string, classify: Function } }} deps
+ *   speechClient replaces the Sarvam client in tests. routingClassifier is the optional AI
+ *   routing adapter (see routing/classifier.js); none is wired in by default.
  */
-export function createApp({ config, logger, speechClient }) {
+export function createApp({ config, logger, speechClient, routingClassifier }) {
   const app = express();
   app.set('trust proxy', config.trustProxy);
   app.use(requestLogger(logger));
@@ -105,7 +107,8 @@ export function createApp({ config, logger, speechClient }) {
   api.use(identityRoutes({ config, requireAuth, loginLimiters: loginLimiters(config.rateLimit) }));
   const speech = createSpeechService({ settings: config.sarvam, logger, client: speechClient });
   api.use(transcriptionRoutes({ config, requireAuth, speech }));
-  api.use(ticketRoutes({ requireAuth }));
+  api.use(ticketRoutes({ requireAuth, logger, routingClassifier }));
+  api.use(routingRoutes({ requireAuth, classifierAvailable: Boolean(routingClassifier) }));
   api.use(masterRoutes({ config, requireAuth }));
   api.use(importRoutes({ requireAuth }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found' }));

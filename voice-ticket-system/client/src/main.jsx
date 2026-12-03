@@ -14,6 +14,7 @@ import { CategoriesPage } from './admin/CategoriesPage.jsx';
 import { ImportPage } from './admin/ImportPage.jsx';
 import { ExceptionsPage } from './admin/ExceptionsPage.jsx';
 import { VoicePage } from './admin/VoicePage.jsx';
+import { RoutingPage } from './admin/RoutingPage.jsx';
 import './style.css';
 
 const TOKEN_KEY = 'ticket_token';
@@ -23,6 +24,7 @@ const ADMIN_PAGES = [
   { id: 'codes', label: 'Activation codes', Page: ActivationCodesPage },
   { id: 'departments', label: 'Departments & HoDs', Page: DepartmentsPage },
   { id: 'categories', label: 'Categories', Page: CategoriesPage },
+  { id: 'routing', label: 'Routing', Page: RoutingPage },
   { id: 'import', label: 'HR import', Page: ImportPage },
   { id: 'exceptions', label: 'Exceptions', Page: ExceptionsPage },
   { id: 'voice', label: 'Voice', Page: VoicePage },

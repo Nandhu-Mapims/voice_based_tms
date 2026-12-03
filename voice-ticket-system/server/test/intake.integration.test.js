@@ -17,6 +17,7 @@ before(async () => {
   if (skip) return;
   api = await startTestApi({
     env: { LOGIN_LOCKOUT_THRESHOLD: '3', LOGIN_RATE_LIMIT_PER_ACCOUNT: '50' },
+    routingMode: 'AUTO',
   });
   await api.createAccount({ employeeId: 'ADMIN1', name: 'Admin', role: 'ADMIN' });
   admin = await api.login('ADMIN1');

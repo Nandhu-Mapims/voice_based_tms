@@ -12,7 +12,7 @@ const ids = {};
 
 before(async () => {
   if (skip) return;
-  api = await startTestApi();
+  api = await startTestApi({ routingMode: 'AUTO' });
   await api.createAccount({ employeeId: 'ADMIN1', name: 'Admin', role: 'ADMIN' });
   admin = await api.login('ADMIN1');
 });

@@ -19,7 +19,9 @@ import {
   Ticket,
 } from '../models.js';
 import { hashPassword, isAcceptablePassword, MIN_PASSWORD_LENGTH } from '../passwords.js';
-import { DEPARTMENT_OWNER_POPULATE } from '../routing.js';
+import { PRIORITIES } from '../routing/engine.js';
+import { DEPARTMENT_OWNER_POPULATE } from '../routing/owner.js';
+import { currentRules } from '../routing/service.js';
 
 const PAGE_SIZE = 50;
 const EMPLOYEE_FIELDS =
@@ -66,6 +68,16 @@ function cleanKeywords(value) {
   if (keywords.length > 200) throw new HttpError(400, 'At most 200 keywords per category');
   return keywords;
 }
+
+function priorityOf(value) {
+  if (value === undefined) return undefined;
+  if (!PRIORITIES.includes(value)) throw new HttpError(400, 'Unknown priority');
+  return value;
+}
+
+// Publishes the new routing ruleset version now, so it records who changed the category.
+const publishRules = (actor, category, verb) =>
+  currentRules({ actor, reason: `Category ${category.code} ${verb}` });
 
 async function requireReceivingDepartment(id) {
   const department = await Department.findById(idOrNull(id, 'Department'));
@@ -490,14 +502,24 @@ export function masterRoutes({ config, requireAuth }) {
         name: text(req.body.name, 200),
         keywords: cleanKeywords(req.body.keywords) ?? [],
         department: department._id,
+        autoRoute: flag(req.body.autoRoute, 'autoRoute') ?? true,
+        priority: priorityOf(req.body.priority) ?? 'NORMAL',
       });
       await recordAudit({
         actor: req.employee._id,
         action: 'CATEGORY_CREATED',
         entity: 'Category',
         entityId: category._id,
-        changes: diffFields({}, category.toObject(), ['code', 'name', 'keywords', 'department']),
+        changes: diffFields({}, category.toObject(), [
+          'code',
+          'name',
+          'keywords',
+          'department',
+          'autoRoute',
+          'priority',
+        ]),
       });
+      await publishRules(req.employee._id, category, 'created');
       res.status(201).json(category);
     }),
   );
@@ -519,6 +541,10 @@ export function masterRoutes({ config, requireAuth }) {
         updates.department = (await requireReceivingDepartment(req.body.department))._id;
       const active = flag(req.body.active, 'active');
       if (active !== undefined) updates.active = active;
+      const autoRoute = flag(req.body.autoRoute, 'autoRoute');
+      if (autoRoute !== undefined) updates.autoRoute = autoRoute;
+      const priority = priorityOf(req.body.priority);
+      if (priority !== undefined) updates.priority = priority;
       if (updates.active === true && !updates.department)
         await requireReceivingDepartment(category.department);
 
@@ -534,6 +560,7 @@ export function masterRoutes({ config, requireAuth }) {
           changes,
           reason: text(req.body.reason, 500) || undefined,
         });
+        await publishRules(req.employee._id, category, 'updated');
       }
       res.json(category);
     }),

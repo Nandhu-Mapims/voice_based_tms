@@ -1,6 +1,7 @@
 // Employee ticket list and ticket detail, plus the HoD/admin work queue.
 import { useEffect, useState } from 'react';
 import { formatDate } from '../api.js';
+import { Candidates, PriorityBadge, PRIORITY_LABELS, REASON_TEXT } from '../routing.jsx';
 import { acceptFiles, errorText, FILE_ACCEPT, fileForm, StatusBadge } from './common.jsx';
 
 const QUEUE_FILTERS = ['open', 'TRIAGE', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED', ''];
@@ -12,7 +13,10 @@ function TicketCard({ t, ticket, showRequester }) {
       <a className="ticket-card" href={`#/ticket/${ticket._id}`}>
         <span className="row">
           <strong>{ticket.number}</strong>
-          <StatusBadge t={t} status={ticket.status} />
+          <span className="badges">
+            <PriorityBadge priority={ticket.priority} />
+            <StatusBadge t={t} status={ticket.status} />
+          </span>
         </span>
         <span className="clamp">{ticket.description}</span>
         <small>
@@ -20,6 +24,9 @@ function TicketCard({ t, ticket, showRequester }) {
           {showRequester && ticket.requester && ` · ${ticket.requester.name}`}
           {ticket.serviceStopped === 'YES' && ` · ${t('stopped')} ${t('YES')}`}
         </small>
+        {ticket.status === 'TRIAGE' && ticket.routingDetail?.reason && (
+          <small className="triage-reason">{REASON_TEXT[ticket.routingDetail.reason]}</small>
+        )}
       </a>
     </li>
   );
@@ -176,32 +183,161 @@ function Attachment({ api, ticketId, file }) {
 
 function RouteTicket({ api, ticket, onDone, setError }) {
   const [departments, setDepartments] = useState([]);
+  const [departmentId, setDepartmentId] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     api
       .get('/departments?receiving=true')
       .then((list) => setDepartments(list.filter((d) => d.hod?.active || d.backupHod?.active)))
       .catch(() => {});
   }, [api]);
-  const route = async (departmentId) => {
-    if (!departmentId) return;
+
+  const suggestion = ticket.routingInfo?.suggestion;
+  const canAccept =
+    ticket.status === 'TRIAGE' &&
+    suggestion &&
+    departments.some((d) => d._id === suggestion.department._id);
+  // Moving an automatic assignment is an override and needs a reason.
+  const override = ticket.routing === 'AUTO' && ticket.status === 'ASSIGNED';
+
+  async function route(body) {
+    setBusy(true);
+    setError('');
     try {
-      onDone(await api.patch(`/tickets/${ticket._id}/route`, { departmentId }));
+      await api.patch(`/tickets/${ticket._id}/route`, body);
+      onDone();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
-  };
+  }
+
   return (
-    <label className="narrow">
-      {ticket.status === 'TRIAGE' ? 'Assign department' : 'Send to another department'}
-      <select defaultValue="" onChange={(e) => route(e.target.value)}>
-        <option value="">Choose…</option>
-        {departments.map((d) => (
-          <option key={d._id} value={d._id}>
-            {d.name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="route-box">
+      {canAccept && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            route({
+              departmentId: suggestion.department._id,
+              categoryId: suggestion.category?._id,
+            })
+          }
+        >
+          Accept suggestion: {suggestion.department.name}
+        </button>
+      )}
+      <form
+        className="inline"
+        onSubmit={(event) => {
+          event.preventDefault();
+          route({ departmentId, reason: reason || undefined });
+        }}
+      >
+        <label>
+          {ticket.status === 'TRIAGE' ? 'Assign to department' : 'Send to another department'}
+          <select required value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+            <option value="">Choose…</option>
+            {departments
+              .filter((d) => d._id !== ticket.department?._id)
+              .map((d) => (
+                <option key={d._id} value={d._id}>
+                  {d.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label>
+          {override ? 'Reason for changing the automatic assignment' : 'Reason (optional)'}
+          <input
+            required={override}
+            minLength={override ? 3 : undefined}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+        <button className="secondary" disabled={busy}>
+          {ticket.status === 'TRIAGE' ? 'Assign' : 'Move'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+/** Why the ticket went where it did: shown to the people handling it. */
+function RoutingExplanation({ info }) {
+  if (!info) return null;
+  return (
+    <details className="routing-info" open={info.decision === 'TRIAGE'}>
+      <summary>How this ticket was routed</summary>
+      <dl className="facts">
+        <dt>Decision</dt>
+        <dd>
+          {info.decision === 'AUTO' ? 'Assigned automatically' : 'Sent to triage'}
+          {info.reason && ` — ${REASON_TEXT[info.reason] ?? info.reason}`}
+        </dd>
+        {info.suggestion && (
+          <>
+            <dt>Suggested</dt>
+            <dd>
+              {info.suggestion.department.name}
+              {info.suggestion.category && ` · ${info.suggestion.category.name}`}
+              {info.suggestion.source === 'CLASSIFIER' && ' (AI classifier — please check)'}
+            </dd>
+          </>
+        )}
+        {info.location.length > 0 && (
+          <>
+            <dt>Place mentioned</dt>
+            <dd>{info.location.join(', ')}</dd>
+          </>
+        )}
+        {info.priorityReasons.length > 0 && (
+          <>
+            <dt>Priority because</dt>
+            <dd>{info.priorityReasons.join('; ')}</dd>
+          </>
+        )}
+        {info.classifier && (
+          <>
+            <dt>Classifier</dt>
+            <dd>
+              {info.classifier.valid
+                ? `${info.classifier.categoryCode} (${info.classifier.departmentCode})`
+                : `Answer not used: ${info.classifier.problem}`}
+              {info.classifier.confidence != null && `, confidence ${info.classifier.confidence}`}
+              {info.classifier.rationale && ` — ${info.classifier.rationale}`}
+            </dd>
+          </>
+        )}
+        {info.overridden && (
+          <>
+            <dt>Override</dt>
+            <dd>An admin moved this automatic assignment.</dd>
+          </>
+        )}
+        {info.review && (
+          <>
+            <dt>Review</dt>
+            <dd>
+              {info.review.verdict === 'CORRECT' && 'Routing confirmed'}
+              {info.review.verdict === 'WRONG' && `Should have gone to ${info.review.department}`}
+              {!info.review.verdict && `Right department: ${info.review.department}`}
+              {info.review.by && ` · ${info.review.by}`}
+              {info.review.note && ` — ${info.review.note}`}
+            </dd>
+          </>
+        )}
+        <dt>Rules version</dt>
+        <dd>{info.rulesetVersion ?? '—'}</dd>
+      </dl>
+      <h4>Candidates</h4>
+      <Candidates candidates={info.candidates} />
+    </details>
   );
 }
 
@@ -265,7 +401,10 @@ export function TicketDetailPage({ api, user, t, id }) {
         <h2 id="ticket-title" className="ticket-number">
           {ticket.number}
         </h2>
-        <StatusBadge t={t} status={ticket.status} />
+        <span className="badges">
+          <PriorityBadge priority={ticket.priority} />
+          <StatusBadge t={t} status={ticket.status} />
+        </span>
       </div>
 
       {ticket.canClose && (
@@ -315,10 +454,16 @@ export function TicketDetailPage({ api, user, t, id }) {
         </dd>
         <dt>{t('raised')}</dt>
         <dd>{formatDate(ticket.createdAt, t.locale)}</dd>
+        {ticket.priority && (
+          <>
+            <dt>Priority</dt>
+            <dd>{PRIORITY_LABELS[ticket.priority]}</dd>
+          </>
+        )}
       </dl>
+      <RoutingExplanation info={ticket.routingInfo} />
 
-      {(ticket.staffActions.length > 0 ||
-        (user.role === 'ADMIN' && ['TRIAGE', 'ASSIGNED'].includes(ticket.status))) && (
+      {(ticket.staffActions.length > 0 || ticket.canRoute) && (
         <div className="actions">
           {ticket.staffActions.map((status) => (
             <button
@@ -329,7 +474,7 @@ export function TicketDetailPage({ api, user, t, id }) {
               {STAFF_ACTION_LABELS[status] ?? status}
             </button>
           ))}
-          {user.role === 'ADMIN' && ['TRIAGE', 'ASSIGNED'].includes(ticket.status) && (
+          {ticket.canRoute && (
             <RouteTicket
               api={api}
               ticket={ticket}

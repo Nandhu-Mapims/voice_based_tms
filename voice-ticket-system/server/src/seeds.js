@@ -1,6 +1,7 @@
 // Idempotent baseline master data: departments and categories, matched on their code.
 // Records not named in the file are left alone; HoDs and employees are set up separately.
 import { Category, Department } from './models.js';
+import { PRIORITIES } from './routing/engine.js';
 
 function requireText(value, label) {
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} is required`);
@@ -19,11 +20,17 @@ export function validateSeed(data) {
     const label = `categories[${index}]`;
     if (!Array.isArray(item.keywords) || item.keywords.some((k) => typeof k !== 'string'))
       throw new Error(`${label}.keywords must be a list of text`);
+    if (item.autoRoute !== undefined && typeof item.autoRoute !== 'boolean')
+      throw new Error(`${label}.autoRoute must be true or false`);
+    if (item.priority !== undefined && !PRIORITIES.includes(item.priority))
+      throw new Error(`${label}.priority must be one of ${PRIORITIES.join(', ')}`);
     return {
       code: requireText(item.code, `${label}.code`).toUpperCase(),
       name: requireText(item.name, `${label}.name`),
       department: requireText(item.department, `${label}.department`).toUpperCase(),
       keywords: item.keywords.map((k) => k.trim()).filter(Boolean),
+      autoRoute: item.autoRoute ?? true,
+      priority: item.priority ?? 'NORMAL',
       active: item.active ?? true,
     };
   });
@@ -65,13 +72,14 @@ export async function applySeed(data) {
     await upsertByCode(Department, code, { name, receivesTickets, active }, summary.departments);
   }
 
-  for (const { code, name, department, keywords, active } of categories) {
+  // The routing ruleset picks up these changes as a new version when it is next used.
+  for (const { code, name, department, keywords, autoRoute, priority, active } of categories) {
     const owner = await Department.findOne({ code: department }).select('_id');
     if (!owner) throw new Error(`Category ${code} names unknown department ${department}`);
     await upsertByCode(
       Category,
       code,
-      { name, keywords, active, department: owner._id },
+      { name, keywords, autoRoute, priority, active, department: owner._id },
       summary.categories,
     );
   }

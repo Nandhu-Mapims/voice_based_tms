@@ -9,7 +9,7 @@ import {
   OPEN_TICKET_STATUSES,
   Ticket,
 } from '../models.js';
-import { DEPARTMENT_OWNER_POPULATE, ownerOf } from '../routing.js';
+import { DEPARTMENT_OWNER_POPULATE, ownerOf } from '../routing/owner.js';
 import { HttpError } from '../http.js';
 
 const FIELD_FOR_ROLE = { PRIMARY: 'hod', BACKUP: 'backupHod' };

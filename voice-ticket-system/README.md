@@ -4,7 +4,7 @@ Employee service desk: an employee records or types an issue, reviews the transc
 
 ## Flow
 
-Employee records or types issue → Sarvam transcription → employee reviews text → category keyword routing → department HoD, or admin triage if ambiguous → HoD updates ticket → employee closes.
+Employee records or types issue → Sarvam transcription → employee reviews text → rule-based routing (versioned keywords and phrases) → department HoD, or admin triage with the reason and candidates → HoD updates ticket → employee closes.
 
 ## Layout
 
@@ -69,7 +69,8 @@ Admins get extra tabs in the app:
 - **HR import:** upload the HR export (.xlsx or .csv), map its columns, review the preview, then commit.
 - **Employees:** search, edit contact details, change role, deactivate.
 - **Departments & HoDs:** mark service departments, assign the HoD and backup, view post history.
-- **Categories:** routing keywords per service department.
+- **Categories:** routing keywords and phrases per service department, whether a clear match may be assigned automatically, and a starting priority.
+- **Routing:** the routing mode (suggest only, the default, or automatic), thresholds, place words, urgent words and spelling variants; a box to try any text; metrics (share assigned automatically, wrong-owner rate, overrides, agreement with suggestions, time to first assignment); a review sample; and the test corpus with CSV import/export and scoring. Every change publishes a numbered rules version, and each ticket records the version that routed it.
 - **Exceptions:** anything that leaves tickets without an owner.
 - **Voice:** Sarvam status, recordings, audio minutes, estimated cost, failures, detected languages, how much staff corrected transcripts, and the keyterms sent to Sarvam.
 
@@ -138,7 +139,7 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 
 ## Milestone boundaries
 
-- Routing is deterministic keyword matching. Ambiguous and unmatched requests reach the admin triage queue.
+- Routing is deterministic: keywords and phrases with variants, scored and explained. Anything uncertain (no match, a close call, two problems, sensitive categories, no HoD) reaches the admin triage queue with the reason. New installations start in "suggest only" mode: switch to automatic routing only after the pilot owners have reviewed a sample and agreed the figures. No AI classifier is connected; the adapter interface only suggests.
 - There are no WhatsApp notifications yet. Mobile numbers from HR are stored as unverified.
 - HR import does not read old `.xls` files; save them as `.xlsx` first. The column mapping must be confirmed against the real HR export.
 - Account activation and password reset use admin-issued one-time codes; there is no SSO, email or SMS reset yet, and no public self-registration.

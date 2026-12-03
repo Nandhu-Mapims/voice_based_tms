@@ -106,6 +106,13 @@ To restore over the live database, stop the API first (`dc stop server web`). Th
 - **Test set:** before the pilot and after changing keyterms or the model, run the staff test set (`server/speech-samples/README.md`) and keep the reviewed results with the pilot records. The recordings are personal data: keep them only on the machine that runs the script and delete them after the review.
 - **Retention:** this application never stores audio. Sarvam's own retention of submitted audio must be confirmed with the vendor and recorded with the Phase 9 privacy decisions.
 
+## Routing
+
+- **Starting point:** routing runs in "suggest only" mode: every ticket waits in triage with the rules' suggestion, and admins accept or change it. Each decision is added to the test corpus.
+- **Switching on automatic routing:** load real (de-identified) examples into the corpus, score them on the admin Routing page, have the pilot owners review a sample of triaged tickets, and agree the acceptable wrong-owner rate with them. Then switch the mode with a reason; the change is audited and published as a new rules version. Keep categories such as payroll on "always triage".
+- **Changing keywords or thresholds:** check the draft against the corpus first ("Check these settings against the corpus"). Seed files also publish a new version the next time a ticket is routed.
+- **Monitoring:** a routing failure keeps the ticket in triage and writes a log line with `"alert":"routing"`. Watch the Routing page metrics weekly during the pilot: tickets waiting in triage, overrides and the wrong-owner rate.
+
 ## Rolling back a release
 
 Images are rebuilt from the checked-out commit. To roll back, check out the previous tag and run `dc up -d --build`. Migrations only run forward, so a release whose migration changed data needs the backup taken before deploying.

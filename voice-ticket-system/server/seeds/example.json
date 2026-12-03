@@ -1,27 +1,80 @@
 {
-  "_comment": "Development example only. Production departments and categories need the owner sign-off from Phase 0 of the plan.",
+  "_comment": "Development example only. Production departments and categories need the owner sign-off from Phase 0 of the plan. Keywords say what is wrong, never where: place words such as lab or ICU are ignored by routing.",
   "departments": [
     { "code": "IT", "name": "IT" },
-    { "code": "MAINT", "name": "Maintenance" }
+    { "code": "HIS", "name": "HIS / LIS support" },
+    { "code": "MAINT", "name": "Maintenance" },
+    { "code": "BIOMED", "name": "Biomedical engineering" },
+    { "code": "HR", "name": "Human resources" }
   ],
   "categories": [
     {
       "code": "IT-EQUIPMENT",
       "name": "IT equipment",
       "department": "IT",
-      "keywords": ["printer", "printing", "computer", "monitor", "keyboard", "network", "internet"]
+      "keywords": [
+        "printer",
+        "printing",
+        "not printing",
+        "paper jam",
+        "toner",
+        "scanner",
+        "computer",
+        "monitor",
+        "keyboard",
+        "mouse",
+        "network",
+        "internet",
+        "wifi"
+      ]
+    },
+    {
+      "code": "HIS-LIS",
+      "name": "HIS and LIS software",
+      "department": "HIS",
+      "keywords": [
+        "lab report",
+        "lab results",
+        "his login",
+        "his software",
+        "lis",
+        "report not showing",
+        "billing software"
+      ]
     },
     {
       "code": "MAINT-ELECTRICAL",
       "name": "Electrical",
       "department": "MAINT",
-      "keywords": ["power", "electricity", "light", "fan", "socket"]
+      "keywords": ["power", "electricity", "light", "tube light", "fan", "socket", "switch"]
     },
     {
       "code": "MAINT-AIRCON",
       "name": "Air conditioning",
       "department": "MAINT",
-      "keywords": ["air conditioner", "aircon", "not cooling"]
+      "keywords": ["ac", "air conditioner", "aircon", "not cooling", "water leaking from ac"]
+    },
+    {
+      "code": "BIOMED-EQUIPMENT",
+      "name": "Medical equipment",
+      "department": "BIOMED",
+      "priority": "HIGH",
+      "keywords": [
+        "patient monitor",
+        "ventilator",
+        "infusion pump",
+        "syringe pump",
+        "ecg machine",
+        "defibrillator",
+        "suction machine"
+      ]
+    },
+    {
+      "code": "HR-PAYROLL",
+      "name": "Payroll",
+      "department": "HR",
+      "autoRoute": false,
+      "keywords": ["salary", "payslip", "pay slip", "payroll", "deduction"]
     }
   ]
 }

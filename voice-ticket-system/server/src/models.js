@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { PRIORITIES, TRIAGE_REASONS } from './routing/engine.js';
 
 const { Schema, model } = mongoose;
 const { ObjectId, Mixed } = Schema.Types;
@@ -111,6 +112,11 @@ export const Category = model(
       name: { type: String, required: true, trim: true, unique: true },
       keywords: [{ type: String, trim: true }],
       department: { type: ObjectId, ref: 'Department', required: true, index: true },
+      // false: tickets matching this category always go to a person in triage (sensitive or
+      // easily confused categories), even when automatic routing is on.
+      autoRoute: { type: Boolean, default: true },
+      // The starting priority of tickets in this category. It never decides the owner.
+      priority: { type: String, enum: PRIORITIES, default: 'NORMAL' },
       active: { type: Boolean, default: true },
     },
     opts,
@@ -148,6 +154,40 @@ const attachmentSchema = new Schema(
   { _id: false },
 );
 
+// How the routing rules saw the ticket when it was submitted, and what people did about it.
+const routingDetailSchema = new Schema(
+  {
+    rulesetVersion: Number,
+    mode: { type: String, enum: ['SUGGEST', 'AUTO'] },
+    decision: { type: String, enum: ['AUTO', 'TRIAGE'] },
+    reason: { type: String, enum: TRIAGE_REASONS },
+    // The single owner the rules (or the optional classifier) proposed, if there was one.
+    suggestion: {
+      category: { type: ObjectId, ref: 'Category' },
+      department: { type: ObjectId, ref: 'Department' },
+      source: { type: String, enum: ['RULES', 'CLASSIFIER'] },
+    },
+    // Departments with their score, categories and matched words (engine output).
+    candidates: Mixed,
+    issues: Number,
+    location: [String],
+    priorityReasons: [String],
+    classifier: Mixed,
+    error: String,
+    // An automatic assignment that an admin changed to another department.
+    overridden: Boolean,
+    // A reviewer's verdict on the routing, from the review sample.
+    review: {
+      verdict: { type: String, enum: ['CORRECT', 'WRONG'] },
+      department: { type: ObjectId, ref: 'Department' },
+      by: { type: ObjectId, ref: 'Employee' },
+      at: Date,
+      note: String,
+    },
+  },
+  { _id: false },
+);
+
 const ticketSchema = new Schema(
   {
     number: { type: String, required: true, unique: true },
@@ -173,7 +213,11 @@ const ticketSchema = new Schema(
     category: { type: ObjectId, ref: 'Category' },
     department: { type: ObjectId, ref: 'Department' },
     hod: { type: ObjectId, ref: 'Employee' },
+    // AUTO: assigned by the rules on submit; TRIAGE: sent to a person first.
     routing: { type: String, enum: ['AUTO', 'TRIAGE'], required: true },
+    routingDetail: routingDetailSchema,
+    priority: { type: String, enum: PRIORITIES, default: 'NORMAL' },
+    firstAssignedAt: Date,
     status: {
       type: String,
       enum: ['TRIAGE', ...OPEN_TICKET_STATUSES, 'CLOSED'],
@@ -188,6 +232,7 @@ ticketSchema.index({ requester: 1, createdAt: -1 });
 ticketSchema.index({ hod: 1, status: 1, createdAt: -1 });
 ticketSchema.index({ department: 1, status: 1, createdAt: -1 });
 ticketSchema.index({ status: 1, createdAt: -1 });
+ticketSchema.index({ createdAt: -1 });
 ticketSchema.index(
   { requester: 1, clientRequestId: 1 },
   { unique: true, partialFilterExpression: { clientRequestId: { $type: 'string' } } },
@@ -308,4 +353,48 @@ export const Setting = model(
     },
     { timestamps: true, collection: 'settings' },
   ),
+);
+
+// A numbered snapshot of the routing settings and the active categories' rules. A new version
+// is published whenever either changes; every ticket records the version that routed it.
+export const RoutingRuleset = model(
+  'RoutingRuleset',
+  new Schema(
+    {
+      version: { type: Number, required: true, unique: true },
+      hash: { type: String, required: true },
+      settings: Mixed,
+      categories: Mixed,
+      createdBy: { type: ObjectId, ref: 'Employee' },
+      reason: String,
+      createdAt: { type: Date, default: Date.now },
+    },
+    { collection: 'routing_rulesets' },
+  ),
+);
+
+export const ROUTING_EXAMPLE_SOURCES = ['TRIAGE', 'OVERRIDE', 'REVIEW', 'IMPORT', 'MANUAL'];
+
+// The test corpus: issue texts with the department that should receive them. Triage decisions,
+// overrides and reviews add to it, so rule changes can be measured before they go live.
+export const RoutingExample = model(
+  'RoutingExample',
+  new Schema(
+    {
+      text: { type: String, required: true, maxlength: 5000 },
+      department: { type: ObjectId, ref: 'Department', required: true },
+      category: { type: ObjectId, ref: 'Category' },
+      source: { type: String, enum: ROUTING_EXAMPLE_SOURCES, required: true },
+      ticket: { type: ObjectId, ref: 'Ticket' },
+      note: { type: String, maxlength: 500 },
+      addedBy: { type: ObjectId, ref: 'Employee' },
+      active: { type: Boolean, default: true },
+    },
+    { ...opts, collection: 'routing_examples' },
+  )
+    .index(
+      { ticket: 1 },
+      { unique: true, partialFilterExpression: { ticket: { $type: 'objectId' } } },
+    )
+    .index({ createdAt: -1 }),
 );

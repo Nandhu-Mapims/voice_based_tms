@@ -8,18 +8,23 @@ import {
   Department,
   MAX_TICKET_ATTACHMENTS,
   OPEN_TICKET_STATUSES,
+  RoutingExample,
   Ticket,
   TranscriptionLog,
   TICKET_SERVICE_STOPPED,
   TICKET_STARTED_WHEN,
 } from '../models.js';
 import { requireRole } from '../auth.js';
-import { DEPARTMENT_OWNER_POPULATE, ownerOf, suggestRoute } from '../routing.js';
+import { routeText } from '../routing/engine.js';
+import { DEPARTMENT_OWNER_POPULATE, ownerOf } from '../routing/owner.js';
+import { currentRules, failedRouting, routeTicket } from '../routing/service.js';
 import { HttpError, wrap } from '../http.js';
 import { usableTranscriptions } from '../speech/service.js';
 
 const LIST_FIELDS =
   'number description languageCode location status routing serviceStopped category department hod requester createdAt updatedAt';
+// Staff also see the priority and why a ticket is waiting in triage.
+const QUEUE_FIELDS = `${LIST_FIELDS} priority routingDetail.reason`;
 const ALL_STATUSES = ['TRIAGE', ...OPEN_TICKET_STATUSES, 'CLOSED'];
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
 const MAX_VOICE_RECORDINGS = 10;
@@ -127,8 +132,13 @@ async function ticketDetail(ticket, employee) {
     { path: 'category', select: 'name' },
     { path: 'hod', select: 'name' },
     { path: 'events.by', select: 'name' },
+    { path: 'routingDetail.suggestion.department', select: 'name' },
+    { path: 'routingDetail.suggestion.category', select: 'name' },
+    { path: 'routingDetail.review.by', select: 'name' },
+    { path: 'routingDetail.review.department', select: 'name' },
   ]);
   const data = ticket.toObject();
+  const staff = isStaffFor(ticket, employee);
   return {
     _id: data._id,
     number: data.number,
@@ -153,7 +163,7 @@ async function ticketDetail(ticket, employee) {
       name: data.department.name,
       serviceHours: data.department.serviceHours ?? null,
     },
-    category: data.category && { name: data.category.name },
+    category: data.category && { _id: data.category._id, name: data.category.name },
     hod: data.hod && { _id: data.hod._id, name: data.hod.name },
     attachments: (data.attachments ?? []).map(({ fileId, name, contentType, size, at }) => ({
       fileId,
@@ -173,7 +183,49 @@ async function ticketDetail(ticket, employee) {
       sameId(data.requester, employee.id) &&
       data.status !== 'CLOSED' &&
       (data.attachments?.length ?? 0) < MAX_TICKET_ATTACHMENTS,
-    staffActions: isStaffFor(ticket, employee) ? (STAFF_TRANSITIONS[data.status] ?? []) : [],
+    staffActions: staff ? (STAFF_TRANSITIONS[data.status] ?? []) : [],
+    canRoute: employee.role === 'ADMIN' && ['TRIAGE', 'ASSIGNED'].includes(data.status),
+    // Only the people handling the ticket see its priority and how it was routed.
+    priority: staff ? (data.priority ?? 'NORMAL') : undefined,
+    routingInfo: staff ? routingInfo(data) : undefined,
+  };
+}
+
+function routingInfo(data) {
+  const detail = data.routingDetail;
+  if (!detail) return null;
+  const { suggestion, review, classifier } = detail;
+  return {
+    rulesetVersion: detail.rulesetVersion ?? null,
+    mode: detail.mode ?? null,
+    decision: detail.decision ?? data.routing,
+    reason: detail.reason ?? null,
+    suggestion: suggestion?.department && {
+      source: suggestion.source,
+      department: { _id: suggestion.department._id, name: suggestion.department.name },
+      category: suggestion.category && {
+        _id: suggestion.category._id,
+        name: suggestion.category.name,
+      },
+    },
+    candidates: (detail.candidates ?? []).map((c) => ({
+      departmentId: c.departmentId,
+      departmentName: c.departmentName,
+      score: c.score,
+      categories: c.categories,
+    })),
+    issues: detail.issues ?? null,
+    location: detail.location ?? [],
+    priorityReasons: detail.priorityReasons ?? [],
+    classifier: classifier ?? null,
+    overridden: Boolean(detail.overridden),
+    review: review?.at && {
+      verdict: review.verdict ?? null,
+      department: review.department?.name ?? null,
+      by: review.by?.name ?? null,
+      at: review.at,
+      note: review.note ?? null,
+    },
   };
 }
 
@@ -191,7 +243,11 @@ function listFilter(employee, scope) {
   return { requester: id };
 }
 
-export function ticketRoutes({ requireAuth }) {
+/**
+ * @param {{ requireAuth: Function, logger?: import('pino').Logger,
+ *   routingClassifier?: { name: string, version: string, classify: Function } }} deps
+ */
+export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
   const router = express.Router();
 
   router.post(
@@ -244,28 +300,35 @@ export function ticketRoutes({ requireAuth }) {
           : (optionalChoice(body.source, ['VOICE', 'TEXT'], 'source') ?? 'TEXT'),
       };
 
-      const categories = await Category.find({ active: true }).populate({
-        path: 'department',
-        populate: DEPARTMENT_OWNER_POPULATE,
-      });
-      const route = suggestRoute(description, categories);
+      // A routing failure must never lose the ticket: it goes to triage instead.
+      let route;
+      try {
+        route = await routeTicket(description, {
+          serviceStopped: fields.serviceStopped,
+          classifier: routingClassifier,
+          logger,
+        });
+      } catch (err) {
+        logger?.error({ err, alert: 'routing' }, 'ticket routing failed; sent to triage');
+        route = failedRouting(err, { serviceStopped: fields.serviceStopped });
+      }
       let ticket;
       try {
         ticket = await Ticket.create({
           number: newTicketNumber(),
           requester,
           ...fields,
+          ...route,
           clientRequestId: clientRequestId && String(clientRequestId),
-          category: route?.category._id,
-          department: route?.department._id,
-          hod: route?.hod,
-          routing: route ? 'AUTO' : 'TRIAGE',
-          status: route ? 'ASSIGNED' : 'TRIAGE',
           events: [
             {
               by: requester,
               action: 'CREATED',
-              note: route ? 'Automatically assigned' : 'Awaiting department review',
+              note:
+                route.status === 'ASSIGNED'
+                  ? 'Automatically assigned'
+                  : 'Awaiting department review',
+              to: route.hod ? String(route.hod) : undefined,
             },
           ],
         });
@@ -292,14 +355,15 @@ export function ticketRoutes({ requireAuth }) {
     wrap(async (req, res) => {
       const text = optionalText(req.body?.text, 5000, 'Text') ?? '';
       if (text.length < 3) return res.json({ department: null });
-      const categories = await Category.find({ active: true }).populate({
-        path: 'department',
-        populate: DEPARTMENT_OWNER_POPULATE,
-      });
-      const route = suggestRoute(text, categories);
+      const { compiled } = await currentRules();
+      // Shown whenever the rules point to one department, whatever the routing mode.
+      const { suggestion } = routeText(compiled, text);
       res.json(
-        route
-          ? { department: { name: route.department.name }, category: { name: route.category.name } }
+        suggestion
+          ? {
+              department: { name: suggestion.departmentName },
+              category: suggestion.categoryName ? { name: suggestion.categoryName } : null,
+            }
           : { department: null },
       );
     }),
@@ -316,9 +380,10 @@ export function ticketRoutes({ requireAuth }) {
       if (status === 'open') filter.status = { $in: ['TRIAGE', ...OPEN_TICKET_STATUSES] };
       else if (ALL_STATUSES.includes(status)) filter.status = status;
       else if (status) throw new HttpError(400, 'Unknown status filter');
+      const staffView = req.query.scope === 'queue' && req.employee.role !== 'EMPLOYEE';
       res.json(
         await Ticket.find(filter)
-          .select(LIST_FIELDS)
+          .select(staffView ? QUEUE_FIELDS : LIST_FIELDS)
           .sort({ createdAt: -1 })
           .limit(100)
           .populate('department', 'name')
@@ -359,29 +424,87 @@ export function ticketRoutes({ requireAuth }) {
     }),
   );
 
+  // An admin assigns a triaged ticket, or moves a new one to another department. Every such
+  // decision becomes a routing example, so the rules can be checked against it later. Changing
+  // an automatic assignment is an override and needs a reason.
   router.patch(
     '/tickets/:id/route',
     requireAuth,
     requireRole('ADMIN'),
     wrap(async (req, res) => {
       const ticket = await visibleTicket(req.params.id, req.employee);
+      if (!['TRIAGE', 'ASSIGNED'].includes(ticket.status))
+        throw new HttpError(409, 'Only new tickets may be routed');
       const department = mongoose.isValidObjectId(req.body?.departmentId)
         ? await Department.findById(req.body.departmentId).populate(DEPARTMENT_OWNER_POPULATE)
         : null;
       const owner = ownerOf(department);
       if (!owner)
         throw new HttpError(400, 'Choose an active department with an active HoD or backup HoD');
-      if (!['TRIAGE', 'ASSIGNED'].includes(ticket.status))
-        throw new HttpError(409, 'Only new tickets may be routed');
+
+      const suggestion = ticket.routingDetail?.suggestion;
+      let category = null;
+      if (req.body?.categoryId) {
+        category = mongoose.isValidObjectId(req.body.categoryId)
+          ? await Category.findOne({ _id: req.body.categoryId, active: true })
+          : null;
+        if (!category || !sameId(category.department, department.id))
+          throw new HttpError(400, 'Choose an active category of that department');
+      } else if (suggestion?.category && sameId(suggestion.department, department.id)) {
+        category = await Category.findOne({ _id: suggestion.category, active: true });
+      }
+
+      const reason = optionalText(req.body?.reason, 500, 'Reason');
+      const changesDepartment = !sameId(ticket.department, department.id);
+      const override =
+        ticket.routing === 'AUTO' && ticket.status === 'ASSIGNED' && changesDepartment;
+      if (override && (!reason || reason.length < 3))
+        throw new HttpError(400, 'Give a reason for changing an automatic assignment');
+      if (!changesDepartment && sameId(ticket.hod, owner))
+        throw new HttpError(409, 'The ticket is already with that department');
+
+      const fromDepartment = ticket.department
+        ? (await Department.findById(ticket.department).select('name'))?.name
+        : null;
+      const previousOwner = ticket.hod;
       ticket.department = department.id;
+      ticket.category = category?._id ?? undefined;
       ticket.hod = owner;
       ticket.status = 'ASSIGNED';
+      ticket.firstAssignedAt ??= new Date();
+      if (override) ticket.set('routingDetail.overridden', true);
       ticket.events.push({
         by: req.employee.id,
         action: 'ROUTED',
-        note: `Department: ${department.name}`,
+        note: [
+          fromDepartment
+            ? `${fromDepartment} → ${department.name}`
+            : `Department: ${department.name}`,
+          reason,
+        ]
+          .filter(Boolean)
+          .join('. '),
+        from: previousOwner ? String(previousOwner) : undefined,
+        to: String(owner),
       });
       await ticket.save();
+
+      // One example per ticket: a later correction replaces the earlier one.
+      await RoutingExample.updateOne(
+        { ticket: ticket._id },
+        {
+          $set: {
+            text: ticket.description,
+            department: department._id,
+            category: category?._id ?? null,
+            source: override ? 'OVERRIDE' : 'TRIAGE',
+            note: reason ?? null,
+            addedBy: req.employee._id,
+            active: true,
+          },
+        },
+        { upsert: true },
+      );
       res.json(await ticketDetail(ticket, req.employee));
     }),
   );
