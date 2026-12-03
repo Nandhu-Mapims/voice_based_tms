@@ -11,8 +11,11 @@ import { hashPassword } from '../src/passwords.js';
 export const TEST_MONGO_URI = process.env.TEST_MONGO_URI;
 export const skipWithoutMongo = TEST_MONGO_URI ? false : 'set TEST_MONGO_URI to run database tests';
 
-/** @param {{ env?: Record<string, string> }} options  Extra settings, e.g. a lower lockout threshold. */
-export async function startTestApi({ env = {} } = {}) {
+/**
+ * @param {{ env?: Record<string, string>, speechClient?: { transcribe: Function } }} options
+ *   Extra settings (e.g. a lower lockout threshold) and a stand-in for the Sarvam client.
+ */
+export async function startTestApi({ env = {}, speechClient } = {}) {
   const dbName = `vts_test_${process.pid}_${Date.now()}`;
   await mongoose.connect(TEST_MONGO_URI, {
     dbName,
@@ -28,6 +31,7 @@ export async function startTestApi({ env = {} } = {}) {
   const server = createApp({
     config,
     logger: createLogger({ level: 'silent', service: 'test' }),
+    speechClient,
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api`;

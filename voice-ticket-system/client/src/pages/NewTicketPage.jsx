@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatDate } from '../api.js';
-import { clearDraft, loadDraft, newDraft, saveDraft } from '../drafts.js';
+import { clearDraft, editedPercent, loadDraft, newDraft, saveDraft } from '../drafts.js';
 import { Recorder } from './Recorder.jsx';
 import {
   acceptFiles,
@@ -114,11 +114,11 @@ export function NewTicketPage({ api, user, t }) {
 
   const set = (field, value) => setDraft((d) => ({ ...d, [field]: value }));
 
-  function addTranscript(transcript, languageCode) {
+  function addTranscript({ transcript, transcriptionId }) {
     setDraft((d) => ({
       ...d,
       description: d.description.trim() ? `${d.description.trim()}\n${transcript}` : transcript,
-      languageCode: languageCode || d.languageCode,
+      recordings: [...(d.recordings ?? []), { id: transcriptionId, text: transcript }],
       source: 'VOICE',
     }));
     descriptionRef.current?.focus();
@@ -153,8 +153,13 @@ export function NewTicketPage({ api, user, t }) {
         location: draft.location.trim() || undefined,
         startedWhen: draft.startedWhen || undefined,
         serviceStopped: draft.serviceStopped || undefined,
-        languageCode: draft.source === 'VOICE' ? draft.languageCode : undefined,
         source: draft.source,
+        voice: draft.recordings?.length
+          ? {
+              transcriptionIds: draft.recordings.map((r) => r.id),
+              editedPercent: editedPercent(draft.recordings, text),
+            }
+          : undefined,
       });
       let added = 0;
       let failed = 0;
@@ -216,8 +221,8 @@ export function NewTicketPage({ api, user, t }) {
       <Recorder
         api={api}
         t={t}
-        languageCode={draft.voiceLanguage ?? 'unknown'}
-        onLanguageCode={(code) => set('voiceLanguage', code)}
+        choice={draft.voiceChoice ?? 'unknown'}
+        onChoice={(value) => set('voiceChoice', value)}
         onTranscript={addTranscript}
         disabled={submitting}
       />

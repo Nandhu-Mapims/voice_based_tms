@@ -17,8 +17,10 @@ export function newDraft() {
     location: '',
     startedWhen: '',
     serviceStopped: '',
-    voiceLanguage: 'unknown', // chosen for the recorder
-    languageCode: '', // as detected by speech-to-text
+    voiceChoice: 'unknown', // language chosen for the recorder
+    // Transcripts added to the description: their ids link the ticket to the recordings, and the
+    // text measures how much the employee corrected.
+    recordings: [],
     source: 'TEXT',
   };
 }
@@ -40,3 +42,30 @@ export function saveDraft(employeeId, draft) {
 }
 
 export const clearDraft = (employeeId) => localStorage.removeItem(keyFor(employeeId));
+
+// Above this, measuring the edit would be slow on a phone; the figure is only a quality signal.
+const MAX_COMPARED = 2000;
+
+/**
+ * How much of the transcribed text the employee changed before submitting: the character edit
+ * distance as a percentage of the longer text. Undefined for very long texts.
+ */
+export function editedPercent(recordings, finalText) {
+  const original = recordings.map((r) => r.text).join('\n');
+  if (!original || original.length > MAX_COMPARED || finalText.length > MAX_COMPARED)
+    return undefined;
+  const a = [...original];
+  const b = [...finalText];
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++)
+      row[j] = Math.min(
+        previous[j] + 1,
+        row[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    previous = row;
+  }
+  return Math.round((previous[b.length] / Math.max(a.length, b.length)) * 1000) / 10;
+}

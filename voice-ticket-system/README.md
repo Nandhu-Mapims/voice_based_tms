@@ -57,7 +57,7 @@ npm run dev:client                # http://localhost:5173 (proxies /api to the s
 
 - **Sign-in:** employee ID and password. Imported employees have no password: an admin gives them a one-time code (Employees page, or **Activation codes** for a printed batch per department), and they choose a password under “Set a password with a code”. A forgotten password works the same way.
 - **Locking:** `LOGIN_LOCKOUT_THRESHOLD` wrong passwords in a row lock the account for `LOGIN_LOCKOUT_MINUTES`; an admin can unlock it sooner. Sessions last 8 hours.
-- **Report an issue:** record up to 28 seconds or type. Guided questions (what, where, when, is the service stopped), an optional photo or PDF, a likely-department hint, and a draft kept on the device until it is sent or the employee signs out.
+- **Report an issue:** record up to 28 seconds (Tamil, English, mixed, or detect automatically) or type. The transcript is editable, and the employee is asked to check names, room numbers and technical words. Guided questions (what, where, when, is the service stopped), an optional photo or PDF, a likely-department hint, and a draft kept on the device until it is sent or the employee signs out.
 - **Duplicate taps** return the same ticket: each draft carries a request ID that the server deduplicates.
 - **Receipt, My tickets, ticket detail** with history and files; the employee confirms closure when a ticket is resolved. HoDs and admins have a **Work queue**.
 - English and Tamil labels (switch at the top). The Tamil wording needs review by staff before the pilot.
@@ -71,6 +71,16 @@ Admins get extra tabs in the app:
 - **Departments & HoDs:** mark service departments, assign the HoD and backup, view post history.
 - **Categories:** routing keywords per service department.
 - **Exceptions:** anything that leaves tickets without an owner.
+- **Voice:** Sarvam status, recordings, audio minutes, estimated cost, failures, detected languages, how much staff corrected transcripts, and the keyterms sent to Sarvam.
+
+## Voice input
+
+- The browser stops recording at 28 seconds. The server checks the real format and length of every recording (Sarvam accepts 30 seconds at most) before sending it.
+- Sarvam failures are retried only when they are temporary (busy, 5xx, timeouts), within a fixed time. Every failure tells the employee to type instead.
+- An invalid API key or exhausted credits pause voice input for everyone for `SARVAM_PAUSE_MINUTES` and write an error log line with `"alert":"sarvam"`. The form then offers typing only; admins can resume from the Voice page once fixed.
+- Audio is held in memory for the Sarvam call only: never stored or logged. The usage log keeps metadata (length, outcome, time taken), not text.
+- The ticket records the language Sarvam detected in the employee's own recordings.
+- Real-language testing: see [server/speech-samples/README.md](server/speech-samples/README.md) and `npm run speech-eval -w server`.
 
 **How the data behaves**
 
@@ -93,6 +103,7 @@ Main admin endpoints, all `ADMIN` only:
 - `/api/categories`
 - `/api/masters/exceptions`
 - `/api/audit`
+- `/api/voice/usage?days=7|30|90`, `/api/voice/settings` (keyterms), `POST /api/voice/resume`
 
 For development data without an HR file, use `npm run seed -w server -- seeds/example.json` and set HoDs on the Departments tab.
 
@@ -132,6 +143,6 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 - HR import does not read old `.xls` files; save them as `.xlsx` first. The column mapping must be confirmed against the real HR export.
 - Account activation and password reset use admin-issued one-time codes; there is no SSO, email or SMS reset yet, and no public self-registration.
 - The receipt shows the department's service hours; SLA-based update times come with Phase 6.
-- Recording stops at 28 seconds in the browser; server-side checks of audio length and format come with Phase 4. Voice needs HTTPS (or localhost).
-- Voice audio is passed to Sarvam for transcription and is not stored. Staff can edit the transcript before submitting. Avoid patient identifiers in tickets.
-- Not yet done: SSO, report pages, the notification worker, and testing with real Tamil/English examples.
+- Voice needs HTTPS (or localhost). Recordings longer than 30 seconds would need Sarvam's Batch API, which is not used.
+- Voice audio is passed to Sarvam for transcription and is not stored by this application. Sarvam's documentation does not state how long it keeps audio; confirm with the vendor before the pilot. Staff can edit the transcript before submitting. Avoid patient identifiers in tickets.
+- Not yet done: SSO, report pages, the notification worker. Tamil, English and mixed recognition, `codemix` and keyterms still need the staff test set run and reviewed.

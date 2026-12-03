@@ -1,6 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import { requireRole } from '../auth.js';
+import { csvCell } from '../csv.js';
 import { HttpError, wrap } from '../http.js';
 import {
   commitEmployeeImport,
@@ -18,13 +19,6 @@ const upload = multer({
   limits: { fileSize: MAX_IMPORT_BYTES, files: 1 },
   fileFilter: (_req, file, cb) => cb(null, /\.(xlsx|csv)$/i.test(file.originalname)),
 });
-
-// Spreadsheet programs run cells that start with these characters as formulas.
-function csvCell(value) {
-  let text = String(value ?? '');
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
 
 const RUN_SUMMARY_FIELDS =
   'kind status fileName fileSize checksum headers mapping options preview result failure uploadedBy previewedBy committedBy committedAt createdAt';

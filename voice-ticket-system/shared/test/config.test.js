@@ -74,3 +74,29 @@ test('account settings have safe defaults and reject a lockout threshold below 3
   });
   assert.throws(() => loadConfig({ LOGIN_LOCKOUT_THRESHOLD: '1' }), /LOGIN_LOCKOUT_THRESHOLD/);
 });
+
+test('speech settings have defaults and accept a decimal cost', () => {
+  const { sarvam } = loadConfig({ SARVAM_COST_PER_MINUTE_INR: '0.45' });
+  assert.equal(sarvam.model, 'saaras:v4');
+  assert.equal(sarvam.maxAttempts, 3);
+  assert.equal(sarvam.costPerMinute, 0.45);
+  assert.throws(() => loadConfig({ SARVAM_COST_PER_MINUTE_INR: 'free' }), /COST_PER_MINUTE/);
+});
+
+test('the Sarvam address can only be moved to HTTPS, or localhost outside production', () => {
+  assert.equal(loadConfig({}).sarvam.url, 'https://api.sarvam.ai/speech-to-text');
+  assert.equal(
+    loadConfig({ SARVAM_URL: 'http://localhost:9000/stt' }).sarvam.url,
+    'http://localhost:9000/stt',
+  );
+  assert.throws(() => loadConfig({ SARVAM_URL: 'http://example.org/stt' }), /SARVAM_URL/);
+  assert.throws(
+    () =>
+      loadConfig({
+        NODE_ENV: 'production',
+        MONGO_URI: 'mongodb://db/app',
+        SARVAM_URL: 'http://localhost:9000',
+      }),
+    /SARVAM_URL/,
+  );
+});

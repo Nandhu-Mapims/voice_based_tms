@@ -98,6 +98,14 @@ To restore over the live database, stop the API first (`dc stop server web`). Th
 | `SARVAM_API_KEY`                     | Change it in `.env`, then `dc up -d server`.                                                                                                                                                                                                                                                                                      |
 | An account password (admin included) | `dc run --rm --no-deps -e SET_PASSWORD_EMPLOYEE_ID -e SET_PASSWORD server node src/set-password.js`. That account's existing sessions end.                                                                                                                                                                                        |
 
+## Voice input (Sarvam)
+
+- **Alerts:** an invalid key or exhausted credits write one log line with `"alert":"sarvam"` (level error) and pause voice for everyone for `SARVAM_PAUSE_MINUTES`; staff are asked to type. Point log monitoring at that field. Check `dc logs server | grep '"alert":"sarvam"'` until monitoring exists.
+- **After fixing:** rotate the key (table below) or add credits in the Sarvam dashboard, then press **Resume voice input now** on the admin Voice page, or wait for the pause to end.
+- **Cost:** the Voice page estimates cost from billed audio minutes at `SARVAM_COST_PER_MINUTE_INR` (₹0.49 pay-as-you-go, 2026-12). Compare it with the Sarvam invoice each month and update the rate if the plan changes.
+- **Test set:** before the pilot and after changing keyterms or the model, run the staff test set (`server/speech-samples/README.md`) and keep the reviewed results with the pilot records. The recordings are personal data: keep them only on the machine that runs the script and delete them after the review.
+- **Retention:** this application never stores audio. Sarvam's own retention of submitted audio must be confirmed with the vendor and recorded with the Phase 9 privacy decisions.
+
 ## Rolling back a release
 
 Images are rebuilt from the checked-out commit. To roll back, check out the previous tag and run `dc up -d --build`. Migrations only run forward, so a release whose migration changed data needs the backup taken before deploying.

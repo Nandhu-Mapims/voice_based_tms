@@ -9,18 +9,20 @@ import {
   MAX_TICKET_ATTACHMENTS,
   OPEN_TICKET_STATUSES,
   Ticket,
+  TranscriptionLog,
   TICKET_SERVICE_STOPPED,
   TICKET_STARTED_WHEN,
 } from '../models.js';
 import { requireRole } from '../auth.js';
 import { DEPARTMENT_OWNER_POPULATE, ownerOf, suggestRoute } from '../routing.js';
 import { HttpError, wrap } from '../http.js';
+import { usableTranscriptions } from '../speech/service.js';
 
 const LIST_FIELDS =
   'number description languageCode location status routing serviceStopped category department hod requester createdAt updatedAt';
 const ALL_STATUSES = ['TRIAGE', ...OPEN_TICKET_STATUSES, 'CLOSED'];
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
-const LANGUAGE_CODE = /^([a-z]{2}-IN|unknown)$/;
+const MAX_VOICE_RECORDINGS = 10;
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 // Allowed transitions for the receiving HoD or an admin. The requester may only close a resolved ticket.
@@ -73,6 +75,22 @@ function optionalChoice(value, choices, name) {
   if (value === undefined || value === null || value === '') return undefined;
   if (!choices.includes(value)) throw new HttpError(400, `${name} is not one of the choices`);
   return value;
+}
+
+/** { transcriptionIds, editedPercent } sent with a ticket whose text came from recordings. */
+function readVoice(value) {
+  if (value === undefined || value === null) return { ids: [] };
+  const ids = value.transcriptionIds ?? [];
+  if (
+    !Array.isArray(ids) ||
+    ids.length > MAX_VOICE_RECORDINGS ||
+    !ids.every((id) => mongoose.isValidObjectId(id))
+  )
+    throw new HttpError(400, 'voice.transcriptionIds must be a short list of ids');
+  const edited = value.editedPercent;
+  if (edited !== undefined && !(typeof edited === 'number' && edited >= 0 && edited <= 100))
+    throw new HttpError(400, 'voice.editedPercent must be between 0 and 100');
+  return { ids: ids.map(String), editedPercent: edited };
 }
 
 function optionalText(value, max, name) {
@@ -196,12 +214,24 @@ export function ticketRoutes({ requireAuth }) {
       const description = typeof body.description === 'string' ? body.description.trim() : '';
       if (description.length < 10 || description.length > 5000)
         throw new HttpError(400, 'Describe the issue in 10–5000 characters');
-      const languageCode = optionalText(body.languageCode, 10, 'languageCode');
-      if (languageCode && !LANGUAGE_CODE.test(languageCode))
-        throw new HttpError(400, 'languageCode is not supported');
+      // The language is the one Sarvam detected in the employee's own recordings, not a value the
+      // browser claims; recordings that are not theirs, failed, old or used are ignored.
+      const voice = readVoice(body.voice);
+      const recordings = await usableTranscriptions(requester, voice.ids);
+      const lastRecording = recordings.at(-1);
       const fields = {
         description,
-        languageCode,
+        languageCode: lastRecording?.languageDetected ?? undefined,
+        voice: recordings.length
+          ? {
+              transcriptions: recordings.map((r) => r._id),
+              languageProbability: lastRecording.languageProbability ?? undefined,
+              editedPercent:
+                voice.editedPercent === undefined
+                  ? undefined
+                  : Math.round(voice.editedPercent * 10) / 10,
+            }
+          : undefined,
         location: optionalText(body.location, 200, 'Location'),
         startedWhen: optionalChoice(body.startedWhen, TICKET_STARTED_WHEN, 'When it started'),
         serviceStopped: optionalChoice(
@@ -209,7 +239,9 @@ export function ticketRoutes({ requireAuth }) {
           TICKET_SERVICE_STOPPED,
           'Service stopped',
         ),
-        source: optionalChoice(body.source, ['VOICE', 'TEXT'], 'source') ?? 'TEXT',
+        source: recordings.length
+          ? 'VOICE'
+          : (optionalChoice(body.source, ['VOICE', 'TEXT'], 'source') ?? 'TEXT'),
       };
 
       const categories = await Category.find({ active: true }).populate({
@@ -243,6 +275,11 @@ export function ticketRoutes({ requireAuth }) {
         if (!winner) throw err;
         return res.status(200).json(await ticketDetail(winner, req.employee));
       }
+      if (recordings.length)
+        await TranscriptionLog.updateMany(
+          { _id: { $in: fields.voice.transcriptions }, ticket: { $exists: false } },
+          { $set: { ticket: ticket._id } },
+        );
       res.status(201).json(await ticketDetail(ticket, req.employee));
     }),
   );

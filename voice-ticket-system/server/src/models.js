@@ -160,6 +160,13 @@ const ticketSchema = new Schema(
     serviceStopped: { type: String, enum: TICKET_SERVICE_STOPPED },
     // VOICE when the description started as a transcript the employee then reviewed.
     source: { type: String, enum: ['VOICE', 'TEXT'], default: 'TEXT' },
+    // The recordings used for this ticket (their logs, never audio or transcript text), the
+    // language Sarvam detected in the last one, and how much of the text the employee changed.
+    voice: {
+      transcriptions: [{ type: ObjectId, ref: 'TranscriptionLog' }],
+      languageProbability: Number,
+      editedPercent: Number,
+    },
     // Chosen by the client once per draft, so a repeated submit returns the same ticket.
     clientRequestId: String,
     attachments: [attachmentSchema],
@@ -240,4 +247,65 @@ export const AuditEvent = model(
   )
     .index({ entity: 1, entityId: 1, at: -1 })
     .index({ at: -1 }),
+);
+
+export const TRANSCRIPTION_OUTCOMES = [
+  'OK',
+  'NO_SPEECH',
+  'AUDIO_REJECTED', // refused before calling Sarvam: unreadable, too long or too short
+  'PAUSED', // not sent: voice paused after an invalid key or exhausted credits
+  'NOT_CONFIGURED',
+  'INVALID_AUDIO',
+  'AUTH',
+  'QUOTA',
+  'RATE_LIMIT',
+  'UPSTREAM',
+  'REJECTED',
+  'TIMEOUT',
+  'NETWORK',
+  'BAD_RESPONSE',
+];
+
+// One row per transcription request: operational metadata for the usage page and audits.
+// Never the audio or the transcript text.
+export const TranscriptionLog = model(
+  'TranscriptionLog',
+  new Schema(
+    {
+      at: { type: Date, default: Date.now },
+      employee: { type: ObjectId, ref: 'Employee' },
+      outcome: { type: String, enum: TRANSCRIPTION_OUTCOMES, required: true },
+      mediaType: String,
+      bytes: Number,
+      durationSeconds: Number,
+      languageRequested: String,
+      mode: String,
+      keyterms: Number,
+      languageDetected: String,
+      languageProbability: Number,
+      transcriptChars: Number,
+      attempts: Number,
+      latencyMs: Number,
+      vendorStatus: Number,
+      vendorCode: String,
+      vendorRequestId: String,
+      ticket: { type: ObjectId, ref: 'Ticket' },
+    },
+    { collection: 'transcription_logs' },
+  )
+    .index({ at: -1 })
+    .index({ employee: 1, at: -1 }),
+);
+
+// Small named settings changed by admins, e.g. the speech keyterms.
+export const Setting = model(
+  'Setting',
+  new Schema(
+    {
+      _id: String,
+      value: Mixed,
+      updatedBy: { type: ObjectId, ref: 'Employee' },
+    },
+    { timestamps: true, collection: 'settings' },
+  ),
 );

@@ -11,7 +11,8 @@
     "migrate:status": "node src/migrate.js status",
     "seed": "node src/seed.js",
     "bootstrap-admin": "node src/bootstrap-admin.js",
-    "set-password": "node src/set-password.js"
+    "set-password": "node src/set-password.js",
+    "speech-eval": "node src/speech-eval.js"
   },
   "dependencies": {
     "@vts/shared": "*",
@@ -24,6 +25,7 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.5",
     "multer": "^2.0.0",
+    "music-metadata": "^13.0.5",
     "pino-http": "^11.0.0",
     "read-excel-file": "^9.3.20"
   },

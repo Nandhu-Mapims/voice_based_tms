@@ -8,3 +8,4 @@
 .git
 docs
 deploy/certs
+server/speech-samples

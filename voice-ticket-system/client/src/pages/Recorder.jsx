@@ -10,6 +10,26 @@ const PREFERRED_TYPES = [
   'audio/ogg;codecs=opus',
 ];
 
+// What the employee picks, and what is sent to Sarvam. "Mixed" is Tamil speech with English
+// words, transcribed in Sarvam's code-mixed mode (to be confirmed with the staff test set).
+const VOICE_CHOICES = {
+  unknown: { languageCode: 'unknown', mode: 'transcribe', label: 'langAuto' },
+  'ta-IN': { languageCode: 'ta-IN', mode: 'transcribe', label: 'langTa' },
+  'en-IN': { languageCode: 'en-IN', mode: 'transcribe', label: 'langEn' },
+  mixed: { languageCode: 'ta-IN', mode: 'codemix', label: 'langMixed' },
+};
+
+// Server reply codes, in words the employee can act on. Each one points to typing instead.
+const ERROR_KEYS = {
+  NO_SPEECH: 'noSpeech',
+  VOICE_BUSY: 'voiceBusy',
+  VOICE_UNAVAILABLE: 'voiceUnavailable',
+  VOICE_LIMIT: 'tooManyRecordings',
+  AUDIO_TOO_LONG: 'audioTooLong',
+  AUDIO_TOO_SHORT: 'tooShort',
+  AUDIO_UNREADABLE: 'audioUnreadable',
+};
+
 const canRecord = () =>
   typeof window.MediaRecorder === 'function' && Boolean(navigator.mediaDevices?.getUserMedia);
 
@@ -17,8 +37,10 @@ const canRecord = () =>
  * Records up to MAX_RECORDING_SECONDS and returns the transcript through onTranscript. Every
  * failure leaves the typed path open; the audio is sent once and not kept.
  */
-export function Recorder({ api, t, languageCode, onLanguageCode, onTranscript, disabled }) {
+export function Recorder({ api, t, choice, onChoice, onTranscript, disabled }) {
   const [phase, setPhase] = useState('idle'); // idle | recording | transcribing
+  const [available, setAvailable] = useState(true);
+  const [statusVersion, setStatusVersion] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [message, setMessage] = useState({ text: '', error: false });
   const recorderRef = useRef(null);
@@ -30,6 +52,18 @@ export function Recorder({ api, t, languageCode, onLanguageCode, onTranscript, d
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
   };
+
+  // Voice may be paused (invalid key, no credits, not configured): then only typing is offered.
+  useEffect(() => {
+    let current = true;
+    api
+      .get('/transcribe/status')
+      .then((status) => current && setAvailable(status.available))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [api, statusVersion]);
 
   // Leaving the page stops the microphone without sending anything.
   useEffect(
@@ -51,14 +85,17 @@ export function Recorder({ api, t, languageCode, onLanguageCode, onTranscript, d
     setPhase('transcribing');
     try {
       const form = new FormData();
+      const selected = VOICE_CHOICES[choice] ?? VOICE_CHOICES.unknown;
       form.append('audio', blob, 'recording');
-      form.append('languageCode', languageCode);
+      form.append('languageCode', selected.languageCode);
+      form.append('mode', selected.mode);
       const result = await api.post('/transcribe', form);
-      onTranscript(result.transcript, result.languageCode);
+      onTranscript(result);
       setMessage({ text: t('voiceDone'), error: false });
     } catch (err) {
-      const key = { 0: 'networkError', 422: 'noSpeech', 503: 'voiceUnavailable' }[err.status];
+      const key = err.status === 0 ? 'networkError' : ERROR_KEYS[err.code];
       setMessage({ text: key ? t(key) : err.message, error: true });
+      if (err.code === 'VOICE_UNAVAILABLE') setStatusVersion((v) => v + 1);
     } finally {
       setPhase('idle');
     }
@@ -111,13 +148,15 @@ export function Recorder({ api, t, languageCode, onLanguageCode, onTranscript, d
       <label className="compact">
         {t('voiceLanguage')}
         <select
-          value={languageCode}
-          disabled={phase !== 'idle'}
-          onChange={(e) => onLanguageCode(e.target.value)}
+          value={VOICE_CHOICES[choice] ? choice : 'unknown'}
+          disabled={phase !== 'idle' || !available}
+          onChange={(e) => onChoice(e.target.value)}
         >
-          <option value="unknown">{t('langAuto')}</option>
-          <option value="ta-IN">{t('langTa')}</option>
-          <option value="en-IN">{t('langEn')}</option>
+          {Object.entries(VOICE_CHOICES).map(([value, option]) => (
+            <option key={value} value={value}>
+              {t(option.label)}
+            </option>
+          ))}
         </select>
       </label>
       {phase === 'recording' ? (
@@ -128,7 +167,7 @@ export function Recorder({ api, t, languageCode, onLanguageCode, onTranscript, d
         <button
           type="button"
           className="big record"
-          disabled={disabled || phase === 'transcribing'}
+          disabled={disabled || phase === 'transcribing' || !available}
           onClick={start}
         >
           ● {t('record')}
@@ -143,7 +182,8 @@ export function Recorder({ api, t, languageCode, onLanguageCode, onTranscript, d
       <p className={message.error ? 'error' : 'hint'} role="status" aria-live="polite">
         {phase === 'transcribing'
           ? t('transcribing')
-          : message.text || t('voiceLimit', { max: MAX_RECORDING_SECONDS })}
+          : message.text ||
+            (available ? t('voiceLimit', { max: MAX_RECORDING_SECONDS }) : t('voicePaused'))}
       </p>
     </fieldset>
   );

@@ -31,6 +31,17 @@ function readInt(env, name, fallback, problems, min = 0) {
   return value;
 }
 
+function readNumber(env, name, fallback, problems, min = 0) {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < min) {
+    problems.push(`${name} must be a number of at least ${min}`);
+    return fallback;
+  }
+  return value;
+}
+
 function readBool(env, name, fallback, problems) {
   const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
@@ -50,6 +61,24 @@ function readTrustProxy(raw, problems) {
     return false;
   }
   return /^\d+$/.test(raw) ? Number(raw) : raw;
+}
+
+const SARVAM_URL = 'https://api.sarvam.ai/speech-to-text';
+// Only for pointing tests at a local stand-in; production always uses Sarvam over HTTPS.
+function readSarvamUrl(raw, isProduction, problems) {
+  if (!raw) return SARVAM_URL;
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    problems.push('SARVAM_URL must be a URL');
+    return SARVAM_URL;
+  }
+  if (url.protocol !== 'https:' && !(url.hostname === 'localhost' && !isProduction)) {
+    problems.push('SARVAM_URL must use https (http only for localhost outside production)');
+    return SARVAM_URL;
+  }
+  return url.href;
 }
 
 function readOrigins(raw, problems) {
@@ -128,6 +157,16 @@ export function loadConfig(env = process.env, { requireJwtSecret = false } = {})
     sarvam: {
       apiKey: env.SARVAM_API_KEY || '',
       model: env.SARVAM_MODEL || 'saaras:v4',
+      url: readSarvamUrl(env.SARVAM_URL, isProduction, problems),
+      // Per attempt; the whole request, retries included, stops at twice this.
+      timeoutMs: readInt(env, 'SARVAM_TIMEOUT_MS', 15000, problems, 1000),
+      maxAttempts: readInt(env, 'SARVAM_MAX_ATTEMPTS', 3, problems, 1),
+      // Voice is paused for everyone this long after an invalid key or exhausted credits.
+      pauseMinutes: readInt(env, 'SARVAM_PAUSE_MINUTES', 10, problems, 1),
+      // Recordings one employee may send per 10 minutes.
+      perEmployeeLimit: readInt(env, 'SARVAM_RATE_LIMIT_PER_EMPLOYEE', 20, problems, 1),
+      // For the usage page's cost estimate only (INR per minute of audio, before GST).
+      costPerMinute: readNumber(env, 'SARVAM_COST_PER_MINUTE_INR', 0.49, problems, 0),
     },
   };
 

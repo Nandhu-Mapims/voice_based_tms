@@ -6,3 +6,7 @@ dist/
 backups/
 deploy/certs/*
 !deploy/certs/README.md
+# Staff speech recordings and their results are personal data.
+server/speech-samples/*
+!server/speech-samples/README.md
+!server/speech-samples/samples.example.csv

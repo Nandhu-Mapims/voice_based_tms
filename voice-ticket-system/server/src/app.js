@@ -13,6 +13,7 @@ import { ticketRoutes } from './routes/tickets.js';
 import { masterRoutes } from './routes/masters.js';
 import { importRoutes } from './routes/imports.js';
 import { HttpError } from './http.js';
+import { createSpeechService } from './speech/service.js';
 
 const REQUEST_ID_PATTERN = /^[\w.-]{1,64}$/;
 const tooManyRequests = { error: 'Too many requests. Please wait and try again.' };
@@ -67,9 +68,10 @@ function loginLimiters(settings) {
 
 /**
  * Builds the Express app without connecting to MongoDB, so tests can exercise it directly.
- * @param {{ config: ReturnType<typeof import('@vts/shared/config').loadConfig>, logger: import('pino').Logger }} deps
+ * @param {{ config: ReturnType<typeof import('@vts/shared/config').loadConfig>, logger: import('pino').Logger, speechClient?: { transcribe: Function } }} deps
+ *   speechClient replaces the Sarvam client in tests.
  */
-export function createApp({ config, logger }) {
+export function createApp({ config, logger, speechClient }) {
   const app = express();
   app.set('trust proxy', config.trustProxy);
   app.use(requestLogger(logger));
@@ -101,7 +103,8 @@ export function createApp({ config, logger }) {
 
   const requireAuth = createRequireAuth(config.jwtSecret);
   api.use(identityRoutes({ config, requireAuth, loginLimiters: loginLimiters(config.rateLimit) }));
-  api.use(transcriptionRoutes({ config, requireAuth }));
+  const speech = createSpeechService({ settings: config.sarvam, logger, client: speechClient });
+  api.use(transcriptionRoutes({ config, requireAuth, speech }));
   api.use(ticketRoutes({ requireAuth }));
   api.use(masterRoutes({ config, requireAuth }));
   api.use(importRoutes({ requireAuth }));
@@ -113,8 +116,9 @@ export function createApp({ config, logger }) {
   // Express treats a four-parameter middleware as the error handler.
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err); // a streamed download failed part-way
-    const reply = (status, error) => res.status(status).json({ error, requestId: req.id });
-    if (err instanceof HttpError) return reply(err.status, err.message);
+    const reply = (status, error, code) =>
+      res.status(status).json({ error, ...(code && { code }), requestId: req.id });
+    if (err instanceof HttpError) return reply(err.status, err.message, err.code);
     if (err instanceof multer.MulterError) return reply(400, err.message);
     if (err.type === 'entity.parse.failed') return reply(400, 'Request body is not valid JSON');
     if (err.type === 'entity.too.large') return reply(413, 'Request body is too large');
