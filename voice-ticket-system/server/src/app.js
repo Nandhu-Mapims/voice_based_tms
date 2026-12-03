@@ -103,7 +103,7 @@ export function createApp({ config, logger }) {
   api.use(identityRoutes({ config, requireAuth, loginLimiters: loginLimiters(config.rateLimit) }));
   api.use(transcriptionRoutes({ config, requireAuth }));
   api.use(ticketRoutes({ requireAuth }));
-  api.use(masterRoutes({ requireAuth }));
+  api.use(masterRoutes({ config, requireAuth }));
   api.use(importRoutes({ requireAuth }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found' }));
   app.use('/api', api);
@@ -111,7 +111,8 @@ export function createApp({ config, logger }) {
   app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
 
   // Express treats a four-parameter middleware as the error handler.
-  app.use((err, req, res, _next) => {
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err); // a streamed download failed part-way
     const reply = (status, error) => res.status(status).json({ error, requestId: req.id });
     if (err instanceof HttpError) return reply(err.status, err.message);
     if (err instanceof multer.MulterError) return reply(400, err.message);

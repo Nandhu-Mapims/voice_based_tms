@@ -46,6 +46,18 @@ Run imports from the admin **HR import** tab. Every committed run is kept with i
 
 A failed commit can be previewed and committed again, because each step is matched on employee ID or department code.
 
+## Account activation and password resets
+
+Imported employees have no password until they activate their account.
+
+1. After an import, open **Activation codes**, choose a home department and issue codes. Print the slips straight away: codes are stored only as hashes and are not shown again. Issuing again replaces unused codes.
+2. Hand each slip to the employee in person. They open the helpdesk, choose “Set a password with a code”, and enter their employee ID, the code and a new password.
+3. Codes expire after `ACCESS_CODE_TTL_HOURS` (72 by default) and stop working after five wrong tries. Issue a new one from the employee's page.
+4. For a forgotten password, check the person's identity first, then issue a reset code from their page. Using it ends their other sessions.
+5. A locked account (too many wrong passwords) unlocks by itself after `LOGIN_LOCKOUT_MINUTES`, or from the employee's page with a reason.
+
+Every code issued, activation, reset, lock and unlock is recorded in the employee's history.
+
 ## Backup
 
 The dump runs inside the MongoDB container as root, using the credentials the container already holds, so no password appears on the host command line. It streams a compressed archive to the host:
@@ -56,7 +68,7 @@ dc exec -T mongo sh -c 'mongodump --quiet --archive --gzip --db "$MONGO_APP_DB" 
   > "backups/voice_tickets-$(date +%Y%m%d-%H%M).archive.gz"
 ```
 
-Copy backups off the server, keep them encrypted with restricted access, and follow the retention period agreed under Phase 9 of the plan. Scheduling, for example with cron, is set up with IT during Phase 9. Also back up the `caddy_data` volume, which holds certificates and Caddy's internal CA.
+Copy backups off the server, keep them encrypted with restricted access, and follow the retention period agreed under Phase 9 of the plan. Scheduling, for example with cron, is set up with IT during Phase 9. The archive includes ticket attachments (GridFS collections `attachments.files` and `attachments.chunks`). Also back up the `caddy_data` volume, which holds certificates and Caddy's internal CA.
 
 ## Restore test (into an isolated stack)
 

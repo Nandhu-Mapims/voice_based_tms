@@ -118,6 +118,13 @@ export function loadConfig(env = process.env, { requireJwtSecret = false } = {})
       loginMaxPerAccount: readInt(env, 'LOGIN_RATE_LIMIT_PER_ACCOUNT', 10, problems, 1),
       loginMaxPerIp: readInt(env, 'LOGIN_RATE_LIMIT_PER_IP', 100, problems, 1),
     },
+    accounts: {
+      // Lifetime of an admin-issued activation or reset code.
+      accessCodeTtlHours: readInt(env, 'ACCESS_CODE_TTL_HOURS', 72, problems, 1),
+      // Consecutive wrong passwords before the account is locked, and for how long.
+      lockoutThreshold: readInt(env, 'LOGIN_LOCKOUT_THRESHOLD', 10, problems, 3),
+      lockoutMinutes: readInt(env, 'LOGIN_LOCKOUT_MINUTES', 15, problems, 1),
+    },
     sarvam: {
       apiKey: env.SARVAM_API_KEY || '',
       model: env.SARVAM_MODEL || 'saaras:v4',

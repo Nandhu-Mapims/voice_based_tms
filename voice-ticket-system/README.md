@@ -53,6 +53,15 @@ npm run dev:server                # http://localhost:2005
 npm run dev:client                # http://localhost:5173 (proxies /api to the server)
 ```
 
+## Employee screens
+
+- **Sign-in:** employee ID and password. Imported employees have no password: an admin gives them a one-time code (Employees page, or **Activation codes** for a printed batch per department), and they choose a password under “Set a password with a code”. A forgotten password works the same way.
+- **Locking:** `LOGIN_LOCKOUT_THRESHOLD` wrong passwords in a row lock the account for `LOGIN_LOCKOUT_MINUTES`; an admin can unlock it sooner. Sessions last 8 hours.
+- **Report an issue:** record up to 28 seconds or type. Guided questions (what, where, when, is the service stopped), an optional photo or PDF, a likely-department hint, and a draft kept on the device until it is sent or the employee signs out.
+- **Duplicate taps** return the same ticket: each draft carries a request ID that the server deduplicates.
+- **Receipt, My tickets, ticket detail** with history and files; the employee confirms closure when a ticket is resolved. HoDs and admins have a **Work queue**.
+- English and Tamil labels (switch at the top). The Tamil wording needs review by staff before the pilot.
+
 ## Master data (admin)
 
 Admins get extra tabs in the app:
@@ -70,7 +79,7 @@ Admins get extra tabs in the app:
 - **HoD changes** take effect immediately. The previous holder's open tickets move to the new owner, or to triage if there is none, and the move is recorded on each ticket.
 - **Imports:**
   - Employees are matched on employee ID. Imports never change role, password or sessions, and a blank cell never erases a value.
-  - Imported employees cannot sign in until their account is activated (Phase 3).
+  - Imported employees cannot sign in until they activate their account with a code.
   - Rows with problems are skipped and can be downloaded as a CSV.
   - Employees missing from the file are deactivated only when the admin ticks that option, and only if they came from an earlier HR import.
 - **Deactivation** blocks sign-in at once, ends existing sessions, and moves the person's open tickets to the backup or to triage. Their past tickets are kept.
@@ -79,7 +88,7 @@ Admins get extra tabs in the app:
 Main admin endpoints, all `ADMIN` only:
 
 - `/api/imports/employees` followed by `/api/imports/:id/{preview,commit,discard,issues.csv}`
-- `/api/employees`
+- `/api/employees`, plus `POST /api/employees/:id/access-code`, `POST /api/employees/access-codes` (batch, optional `department`) and `POST /api/employees/:id/unlock` with a `reason`
 - `/api/departments`, plus `PUT /api/departments/:id/hod` with `{ "role": "PRIMARY" | "BACKUP", "employee": "<_id>" | null, "reason": "..." }`
 - `/api/categories`
 - `/api/masters/exceptions`
@@ -121,6 +130,8 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 - Routing is deterministic keyword matching. Ambiguous and unmatched requests reach the admin triage queue.
 - There are no WhatsApp notifications yet. Mobile numbers from HR are stored as unverified.
 - HR import does not read old `.xls` files; save them as `.xlsx` first. The column mapping must be confirmed against the real HR export.
-- Imported employees cannot sign in until account activation is built (Phase 3). Admin-created accounts with a password can sign in. There is no public self-registration.
+- Account activation and password reset use admin-issued one-time codes; there is no SSO, email or SMS reset yet, and no public self-registration.
+- The receipt shows the department's service hours; SLA-based update times come with Phase 6.
+- Recording stops at 28 seconds in the browser; server-side checks of audio length and format come with Phase 4. Voice needs HTTPS (or localhost).
 - Voice audio is passed to Sarvam for transcription and is not stored. Staff can edit the transcript before submitting. Avoid patient identifiers in tickets.
-- Not yet done: account activation, password reset or SSO, report pages, attachments, the notification worker, the 30-second recording cap, and testing with real Tamil/English examples.
+- Not yet done: SSO, report pages, the notification worker, and testing with real Tamil/English examples.

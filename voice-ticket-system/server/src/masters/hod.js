@@ -1,7 +1,14 @@
 // The only code that changes a department's HoDs or deactivates an employee, so that
 // assignment history, roles and open tickets always move together.
 import { recordAudit } from '../audit.js';
-import { Department, Employee, HodAssignment, OPEN_TICKET_STATUSES, Ticket } from '../models.js';
+import {
+  AccessCode,
+  Department,
+  Employee,
+  HodAssignment,
+  OPEN_TICKET_STATUSES,
+  Ticket,
+} from '../models.js';
 import { DEPARTMENT_OWNER_POPULATE, ownerOf } from '../routing.js';
 import { HttpError } from '../http.js';
 
@@ -140,6 +147,7 @@ export async function deactivateEmployee({ employeeId, actor, reason, importRun 
   employee.deactivatedAt = new Date();
   employee.sessionVersion = (employee.sessionVersion ?? 0) + 1;
   await employee.save();
+  await AccessCode.deleteOne({ employee: employee._id }); // an unused code dies with the account
   await recordAudit({
     actor,
     action: 'EMPLOYEE_DEACTIVATED',

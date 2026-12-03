@@ -1,6 +1,7 @@
 // Admin master data: employees, departments with HoDs, categories, exceptions and audit history.
 import express from 'express';
 import mongoose from 'mongoose';
+import { issueAccessCode, MAX_BATCH_CODES, unlockAccount } from '../accounts.js';
 import { diffFields, recordAudit } from '../audit.js';
 import { requireRole } from '../auth.js';
 import { HttpError, wrap } from '../http.js';
@@ -8,6 +9,7 @@ import { normalizeEmail, normalizeMobile } from '../masters/contact.js';
 import { masterExceptions } from '../masters/exceptions.js';
 import { deactivateEmployee, reactivateEmployee, setHod } from '../masters/hod.js';
 import {
+  AccessCode,
   AuditEvent,
   Category,
   Department,
@@ -21,7 +23,7 @@ import { DEPARTMENT_OWNER_POPULATE } from '../routing.js';
 
 const PAGE_SIZE = 50;
 const EMPLOYEE_FIELDS =
-  'employeeId name department designation employmentType email phone phoneSource phoneVerified role active deactivatedAt source createdAt updatedAt';
+  'employeeId name department designation employmentType email phone phoneSource phoneVerified role active deactivatedAt activatedAt lockedUntil source createdAt updatedAt';
 
 const text = (value, max) => {
   if (value === undefined) return undefined;
@@ -72,7 +74,7 @@ async function requireReceivingDepartment(id) {
   return department;
 }
 
-export function masterRoutes({ requireAuth }) {
+export function masterRoutes({ config, requireAuth }) {
   const router = express.Router();
   router.use(
     ['/employees', '/departments', '/categories', '/masters', '/audit'],
@@ -93,6 +95,8 @@ export function masterRoutes({ requireAuth }) {
       if (req.query.status === 'active') filter.active = true;
       if (req.query.status === 'inactive') filter.active = false;
       if (req.query.department) filter.department = idOrNull(req.query.department, 'Department');
+      if (req.query.account === 'pending') filter.passwordHash = { $exists: false };
+      if (req.query.account === 'locked') filter.lockedUntil = { $gt: new Date() };
       const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
       const [items, total] = await Promise.all([
         Employee.find(filter)
@@ -114,7 +118,7 @@ export function masterRoutes({ requireAuth }) {
         .select(`${EMPLOYEE_FIELDS} +passwordHash`)
         .populate('department', 'code name');
       if (!employee) throw new HttpError(404, 'Employee not found');
-      const [assignments, openTickets, history] = await Promise.all([
+      const [assignments, openTickets, history, accessCode] = await Promise.all([
         HodAssignment.find({ employee: employee._id })
           .sort({ effectiveFrom: -1 })
           .populate('department', 'code name'),
@@ -123,9 +127,20 @@ export function masterRoutes({ requireAuth }) {
           .sort({ at: -1 })
           .limit(50)
           .populate('actor', 'employeeId name'),
+        AccessCode.findOne({ employee: employee._id, expiresAt: { $gt: new Date() } }).select(
+          'purpose expiresAt attempts',
+        ),
       ]);
       const { passwordHash, ...rest } = employee.toObject();
-      res.json({ ...rest, activated: Boolean(passwordHash), assignments, openTickets, history });
+      res.json({
+        ...rest,
+        activated: Boolean(passwordHash),
+        locked: employee.lockedUntil > new Date(),
+        accessCode,
+        assignments,
+        openTickets,
+        history,
+      });
     }),
   );
 
@@ -155,6 +170,7 @@ export function masterRoutes({ requireAuth }) {
         phoneSource: phone.value ? 'ADMIN' : undefined,
         email: email.value ?? undefined,
         passwordHash: password ? await hashPassword(password) : undefined,
+        activatedAt: password ? new Date() : undefined,
         source: { system: 'ADMIN' },
       });
       await recordAudit({
@@ -234,6 +250,76 @@ export function masterRoutes({ requireAuth }) {
           reason: text(body.reason, 500) || undefined,
         });
       }
+      res.json({ ok: true });
+    }),
+  );
+
+  // ---- Sign-in support ----
+  // Activation (no password yet) or reset code for one employee. The code is shown only once.
+  router.post(
+    '/employees/:id/access-code',
+    wrap(async (req, res) => {
+      const employee = await Employee.findById(req.params.id).select('+passwordHash');
+      if (!employee) throw new HttpError(404, 'Employee not found');
+      res.json(
+        await issueAccessCode({
+          employee,
+          actor: req.employee._id,
+          ttlHours: config.accounts.accessCodeTtlHours,
+          reason: text(req.body?.reason, 500) || undefined,
+        }),
+      );
+    }),
+  );
+
+  // Activation codes for every active employee who has not activated yet, optionally one
+  // department, for printing and handing out. Issuing replaces any earlier unused code.
+  router.post(
+    '/employees/access-codes',
+    wrap(async (req, res) => {
+      const filter = { active: true, passwordHash: { $exists: false } };
+      const department = idOrNull(req.body?.department, 'Department');
+      if (department) filter.department = department;
+      const employees = await Employee.find(filter)
+        .select('employeeId name department active +passwordHash')
+        .populate('department', 'name')
+        .sort({ name: 1 })
+        .limit(MAX_BATCH_CODES + 1);
+      if (employees.length > MAX_BATCH_CODES)
+        throw new HttpError(
+          400,
+          `More than ${MAX_BATCH_CODES} employees match; choose one department at a time`,
+        );
+      const reason = text(req.body?.reason, 500) || 'Batch activation codes';
+      const codes = [];
+      for (const employee of employees) {
+        const issued = await issueAccessCode({
+          employee,
+          actor: req.employee._id,
+          ttlHours: config.accounts.accessCodeTtlHours,
+          reason,
+        });
+        codes.push({
+          employeeId: employee.employeeId,
+          name: employee.name,
+          department: employee.department?.name ?? null,
+          ...issued,
+        });
+      }
+      codes.sort(
+        (a, b) =>
+          (a.department ?? '').localeCompare(b.department ?? '') || a.name.localeCompare(b.name),
+      );
+      res.json({ codes });
+    }),
+  );
+
+  router.post(
+    '/employees/:id/unlock',
+    wrap(async (req, res) => {
+      const employee = await Employee.findById(req.params.id);
+      if (!employee) throw new HttpError(404, 'Employee not found');
+      await unlockAccount({ employee, actor: req.employee._id, reason: requireReason(req.body) });
       res.json({ ok: true });
     }),
   );

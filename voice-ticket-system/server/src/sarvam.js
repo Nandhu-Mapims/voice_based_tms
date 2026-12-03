@@ -1,8 +1,20 @@
+const EXTENSIONS = {
+  'audio/webm': 'webm',
+  'audio/wav': 'wav',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/ogg': 'ogg',
+};
+
 /** @param {{ apiKey: string, model: string }} sarvam */
 export async function transcribe(audio, mimeType, languageCode, sarvam) {
   if (!sarvam.apiKey) throw new Error('Sarvam API key is not configured');
   const form = new FormData();
-  form.append('file', new Blob([audio], { type: mimeType }), 'ticket.webm');
+  form.append(
+    'file',
+    new Blob([audio], { type: mimeType }),
+    `ticket.${EXTENSIONS[mimeType] ?? 'webm'}`,
+  );
   form.append('model', sarvam.model);
   form.append('language_code', languageCode);
   form.append('mode', 'transcribe');

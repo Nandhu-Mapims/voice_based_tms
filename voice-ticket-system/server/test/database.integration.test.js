@@ -24,7 +24,11 @@ after(async () => {
 
 test('migrations create the indexes once and record what ran', { skip }, async () => {
   const db = mongoose.connection.db;
-  assert.deepEqual(await runMigrations(db), ['001-initial-indexes', '002-master-data']);
+  assert.deepEqual(await runMigrations(db), [
+    '001-initial-indexes',
+    '002-master-data',
+    '003-intake-and-accounts',
+  ]);
   assert.deepEqual(await runMigrations(db), [], 'a second run applies nothing');
 
   const status = await migrationStatus(db);
@@ -36,6 +40,14 @@ test('migrations create the indexes once and record what ran', { skip }, async (
     (index) => index.name === 'employeeId_1',
   );
   assert.equal(employeeIndex.unique, true);
+});
+
+test('the migrations build exactly the indexes the models declare', { skip }, async () => {
+  for (const model of Object.values(mongoose.models)) {
+    await model.createCollection(); // diffIndexes needs the collection to exist
+    const { toCreate, toDrop } = await model.diffIndexes();
+    assert.deepEqual({ toCreate, toDrop }, { toCreate: [], toDrop: [] }, model.modelName);
+  }
 });
 
 test('a held lock stops a concurrent migration run', { skip }, async () => {

@@ -1,138 +1,165 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApi } from './api.js';
-import { TicketsPage } from './pages/TicketsPage.jsx';
+import { clearDraft } from './drafts.js';
+import { storedLanguage, storeLanguage, translator } from './i18n.js';
+import { ActivatePage, LanguagePicker, LoginPage } from './pages/SignIn.jsx';
+import { NewTicketPage } from './pages/NewTicketPage.jsx';
+import { MyTicketsPage, QueuePage, TicketDetailPage } from './pages/TicketPages.jsx';
+import { AccountPage } from './pages/AccountPage.jsx';
 import { EmployeesPage } from './admin/EmployeesPage.jsx';
+import { ActivationCodesPage } from './admin/ActivationCodesPage.jsx';
 import { DepartmentsPage } from './admin/DepartmentsPage.jsx';
 import { CategoriesPage } from './admin/CategoriesPage.jsx';
 import { ImportPage } from './admin/ImportPage.jsx';
 import { ExceptionsPage } from './admin/ExceptionsPage.jsx';
 import './style.css';
 
+const TOKEN_KEY = 'ticket_token';
+
 const ADMIN_PAGES = [
   { id: 'employees', label: 'Employees', Page: EmployeesPage },
+  { id: 'codes', label: 'Activation codes', Page: ActivationCodesPage },
   { id: 'departments', label: 'Departments & HoDs', Page: DepartmentsPage },
   { id: 'categories', label: 'Categories', Page: CategoriesPage },
   { id: 'import', label: 'HR import', Page: ImportPage },
   { id: 'exceptions', label: 'Exceptions', Page: ExceptionsPage },
 ];
 
-const currentView = () => window.location.hash.replace(/^#\/?/, '') || 'tickets';
+/** "#/ticket/abc" → { page: 'ticket', param: 'abc' } */
+function currentRoute() {
+  const [page = '', param = ''] = window.location.hash.replace(/^#\/?/, '').split('/');
+  return { page, param, key: window.location.hash };
+}
 
-function Login({ onSignedIn }) {
-  const [form, setForm] = useState({ employeeId: '', password: '' });
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-
-  async function submit(event) {
-    event.preventDefault();
-    setBusy(true);
-    setMessage('');
-    try {
-      const result = await createApi('').post('/auth/login', form);
-      onSignedIn(result.token, result.user);
-    } catch (err) {
-      setMessage(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <main className="shell login">
-      <h1>MAPIMS Helpdesk</h1>
-      <p>Sign in with your employee account.</p>
-      <form onSubmit={submit}>
-        <label>
-          Employee ID
-          <input
-            required
-            autoComplete="username"
-            value={form.employeeId}
-            onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
-          />
-        </label>
-        <label>
-          Password
-          <input
-            required
-            type="password"
-            autoComplete="current-password"
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-          />
-        </label>
-        <button disabled={busy}>Sign in</button>
-      </form>
-      {message && <p role="alert">{message}</p>}
-    </main>
-  );
+function useLanguage() {
+  const [language, setLanguage] = useState(storedLanguage);
+  const t = useMemo(() => translator(language), [language]);
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+  const choose = useCallback((code) => {
+    storeLanguage(code);
+    setLanguage(code);
+  }, []);
+  return [t, choose];
 }
 
 function App() {
-  const [token, setToken] = useState(() => sessionStorage.getItem('ticket_token') || '');
+  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) || '');
   const [user, setUser] = useState(null);
-  const [view, setView] = useState(currentView);
+  const [route, setRoute] = useState(currentRoute);
   const [message, setMessage] = useState('');
+  const [signInNotice, setSignInNotice] = useState('');
+  const [t, setLanguage] = useLanguage();
 
-  const signOut = useCallback(() => {
-    sessionStorage.removeItem('ticket_token');
+  const endSession = useCallback((notice = '') => {
+    sessionStorage.removeItem(TOKEN_KEY);
     setToken('');
     setUser(null);
+    setSignInNotice(notice);
   }, []);
-  const api = useMemo(() => createApi(token, signOut), [token, signOut]);
+  // The server ended the session (expiry, password change elsewhere, deactivation). The unsent
+  // draft is kept so the employee can finish it after signing in again.
+  const onUnauthorized = useCallback(() => endSession(t('sessionExpired')), [endSession, t]);
+  const api = useMemo(() => createApi(token, onUnauthorized), [token, onUnauthorized]);
+
+  const startSession = useCallback((newToken, newUser) => {
+    sessionStorage.setItem(TOKEN_KEY, newToken);
+    setToken(newToken);
+    setUser(newUser);
+    setSignInNotice('');
+  }, []);
+
+  // Signing out on purpose also removes the draft: ward computers are shared.
+  const signOut = () => {
+    clearDraft(user.employeeId);
+    endSession();
+  };
 
   useEffect(() => {
     const onHashChange = () => {
-      setView(currentView());
+      setRoute(currentRoute());
       setMessage('');
+      window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || user) return;
     api
       .get('/me')
       .then(setUser)
-      .catch(() => signOut());
-  }, [api, token, signOut]);
+      .catch((err) => err.status !== 401 && endSession(err.message));
+  }, [api, token, user, endSession]);
 
-  if (!token || !user)
-    return (
-      <Login
-        onSignedIn={(newToken, newUser) => {
-          sessionStorage.setItem('ticket_token', newToken);
-          setToken(newToken);
-          setUser(newUser);
-        }}
-      />
+  if (!token)
+    return route.page === 'activate' ? (
+      <ActivatePage t={t} onLanguage={setLanguage} onSignedIn={startSession} />
+    ) : (
+      <LoginPage t={t} onLanguage={setLanguage} onSignedIn={startSession} notice={signInNotice} />
     );
+  if (!user) return <p className="shell">…</p>;
 
   const isAdmin = user.role === 'ADMIN';
-  const adminPage = isAdmin && ADMIN_PAGES.find((page) => page.id === view);
-  const Page = adminPage ? adminPage.Page : TicketsPage;
+  const isStaff = isAdmin || user.role === 'HOD';
+  const nav = [
+    { id: 'new', label: t('navNew') },
+    { id: 'mine', label: t('navMine') },
+    ...(isStaff ? [{ id: 'queue', label: t('navQueue') }] : []),
+    { id: 'account', label: t('navAccount') },
+  ];
+  const adminPage = isAdmin && ADMIN_PAGES.find((page) => page.id === route.page);
+  const props = { api, user, t, notify: setMessage };
+
+  let content;
+  if (adminPage) content = <adminPage.Page {...props} />;
+  else if (route.page === 'mine') content = <MyTicketsPage {...props} />;
+  else if (route.page === 'queue' && isStaff) content = <QueuePage {...props} />;
+  else if (route.page === 'ticket' && route.param)
+    content = <TicketDetailPage {...props} id={route.param} />;
+  else if (route.page === 'account') content = <AccountPage {...props} onSession={startSession} />;
+  else content = <NewTicketPage {...props} />;
+  const current = adminPage
+    ? adminPage.id
+    : (nav.find((item) => item.id === route.page)?.id ?? (route.page === 'ticket' ? '' : 'new'));
 
   return (
-    <main className="shell">
+    <div className="shell">
       <header>
         <div>
-          <small>MAPIMS · Employee Support</small>
-          <h1>Ticket Management</h1>
-          <p>Welcome, {user.name}</p>
+          <small>{t('appName')}</small>
+          <p className="who">
+            {user.name} · {user.employeeId}
+          </p>
         </div>
-        <button className="secondary" onClick={signOut}>
-          Sign out
-        </button>
+        <div className="header-actions">
+          <LanguagePicker t={t} onChange={setLanguage} />
+          <button className="secondary" onClick={signOut}>
+            {t('signOut')}
+          </button>
+        </div>
       </header>
+      <nav className="tabs" aria-label="Main">
+        {nav.map((item) => (
+          <a
+            key={item.id}
+            href={`#/${item.id}`}
+            aria-current={current === item.id ? 'page' : undefined}
+          >
+            {item.label}
+          </a>
+        ))}
+      </nav>
       {isAdmin && (
-        <nav className="tabs" aria-label="Sections">
-          {[{ id: 'tickets', label: 'Tickets' }, ...ADMIN_PAGES].map((page) => (
+        <nav className="tabs admin-tabs" aria-label="Administration">
+          {ADMIN_PAGES.map((page) => (
             <a
               key={page.id}
               href={`#/${page.id}`}
-              aria-current={(adminPage ? adminPage.id : 'tickets') === page.id ? 'page' : undefined}
+              aria-current={current === page.id ? 'page' : undefined}
             >
               {page.label}
             </a>
@@ -144,8 +171,8 @@ function App() {
           {message}
         </p>
       )}
-      <Page key={view} api={api} user={user} notify={setMessage} />
-    </main>
+      <main key={route.key}>{content}</main>
+    </div>
   );
 }
 

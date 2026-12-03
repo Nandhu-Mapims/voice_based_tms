@@ -11,7 +11,8 @@ import { hashPassword } from '../src/passwords.js';
 export const TEST_MONGO_URI = process.env.TEST_MONGO_URI;
 export const skipWithoutMongo = TEST_MONGO_URI ? false : 'set TEST_MONGO_URI to run database tests';
 
-export async function startTestApi() {
+/** @param {{ env?: Record<string, string> }} options  Extra settings, e.g. a lower lockout threshold. */
+export async function startTestApi({ env = {} } = {}) {
   const dbName = `vts_test_${process.pid}_${Date.now()}`;
   await mongoose.connect(TEST_MONGO_URI, {
     dbName,
@@ -21,7 +22,7 @@ export async function startTestApi() {
   await runMigrations(mongoose.connection.db);
 
   const config = loadConfig(
-    { NODE_ENV: 'test', JWT_SECRET: 'integration-secret-'.padEnd(48, 'x') },
+    { NODE_ENV: 'test', JWT_SECRET: 'integration-secret-'.padEnd(48, 'x'), ...env },
     { requireJwtSecret: true },
   );
   const server = createApp({
@@ -31,7 +32,7 @@ export async function startTestApi() {
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api`;
 
-  async function call(method, path, { token, body, form } = {}) {
+  async function call(method, path, { token, body, form, raw } = {}) {
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     let payload;
     if (form) payload = form;
@@ -40,6 +41,7 @@ export async function startTestApi() {
       payload = JSON.stringify(body);
     }
     const response = await fetch(`${base}${path}`, { method, headers, body: payload });
+    if (raw) return { status: response.status, headers: response.headers, data: response };
     const type = response.headers.get('content-type') || '';
     const data = type.includes('json') ? await response.json() : await response.text();
     return { status: response.status, data };
@@ -50,8 +52,15 @@ export async function startTestApi() {
     name,
     role = 'EMPLOYEE',
     password = 'integration-pass-1234',
+    department,
   }) {
-    return Employee.create({ employeeId, name, role, passwordHash: await hashPassword(password) });
+    return Employee.create({
+      employeeId,
+      name,
+      role,
+      department,
+      passwordHash: password ? await hashPassword(password) : undefined,
+    });
   }
 
   async function login(employeeId, password = 'integration-pass-1234') {

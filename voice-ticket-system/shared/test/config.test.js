@@ -64,3 +64,13 @@ test('describeMongoUri hides credentials', () => {
     'mongodb://mongo:27017/voice_tickets',
   );
 });
+
+test('account settings have safe defaults and reject a lockout threshold below 3', () => {
+  const config = loadConfig({});
+  assert.deepEqual(config.accounts, {
+    accessCodeTtlHours: 72,
+    lockoutThreshold: 10,
+    lockoutMinutes: 15,
+  });
+  assert.throws(() => loadConfig({ LOGIN_LOCKOUT_THRESHOLD: '1' }), /LOGIN_LOCKOUT_THRESHOLD/);
+});

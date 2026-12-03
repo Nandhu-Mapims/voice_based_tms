@@ -42,10 +42,15 @@ export const Employee = model(
       phone: String,
       phoneSource: { type: String, enum: ['HR_IMPORT', 'ADMIN'] },
       phoneVerified: { type: Boolean, default: false },
-      // No password until the account is activated (Phase 3); such accounts cannot sign in.
+      // No password until the account is activated with an admin-issued code; such accounts
+      // cannot sign in.
       passwordHash: { type: String, select: false },
+      activatedAt: Date,
       // Incremented whenever existing sessions must end (password change, deactivation).
       sessionVersion: { type: Number, default: 0 },
+      // Consecutive wrong passwords, and the lock they triggered (see LOGIN_LOCKOUT_*).
+      failedLogins: { type: Number, default: 0 },
+      lockedUntil: Date,
       // Local to this application; HR imports never change it.
       role: { type: String, enum: ['EMPLOYEE', 'HOD', 'ADMIN'], default: 'EMPLOYEE' },
       active: { type: Boolean, default: true },
@@ -57,6 +62,24 @@ export const Employee = model(
       },
     },
     opts,
+  ),
+);
+
+// One live activation or password-reset code per employee. Only a hash is stored; the code is
+// shown once to the admin who issued it. Used, burnt and expired codes are deleted (TTL index).
+export const ACCESS_CODE_MAX_ATTEMPTS = 5;
+export const AccessCode = model(
+  'AccessCode',
+  new Schema(
+    {
+      employee: { type: ObjectId, ref: 'Employee', required: true, unique: true },
+      purpose: { type: String, enum: ['ACTIVATE', 'RESET'], required: true },
+      codeHash: { type: String, required: true },
+      expiresAt: { type: Date, required: true, index: { expireAfterSeconds: 0 } },
+      attempts: { type: Number, default: 0 },
+      issuedBy: { type: ObjectId, ref: 'Employee' },
+    },
+    { ...opts, collection: 'access_codes' },
   ),
 );
 
@@ -108,6 +131,22 @@ const eventSchema = new Schema(
 );
 
 export const OPEN_TICKET_STATUSES = ['ASSIGNED', 'IN_PROGRESS', 'RESOLVED'];
+export const TICKET_STARTED_WHEN = ['JUST_NOW', 'TODAY', 'YESTERDAY', 'EARLIER'];
+export const TICKET_SERVICE_STOPPED = ['YES', 'NO', 'UNSURE'];
+export const MAX_TICKET_ATTACHMENTS = 3;
+
+// Files are kept in the GridFS bucket "attachments"; this is the ticket's index of them.
+const attachmentSchema = new Schema(
+  {
+    fileId: { type: ObjectId, required: true },
+    name: String,
+    contentType: String,
+    size: Number,
+    at: { type: Date, default: Date.now },
+    by: { type: ObjectId, ref: 'Employee' },
+  },
+  { _id: false },
+);
 
 const ticketSchema = new Schema(
   {
@@ -116,6 +155,14 @@ const ticketSchema = new Schema(
     description: { type: String, required: true, maxlength: 5000 },
     languageCode: String,
     location: { type: String, trim: true, maxlength: 200 },
+    // Answers to the guided prompts on the intake form; all optional.
+    startedWhen: { type: String, enum: TICKET_STARTED_WHEN },
+    serviceStopped: { type: String, enum: TICKET_SERVICE_STOPPED },
+    // VOICE when the description started as a transcript the employee then reviewed.
+    source: { type: String, enum: ['VOICE', 'TEXT'], default: 'TEXT' },
+    // Chosen by the client once per draft, so a repeated submit returns the same ticket.
+    clientRequestId: String,
+    attachments: [attachmentSchema],
     category: { type: ObjectId, ref: 'Category' },
     department: { type: ObjectId, ref: 'Department' },
     hod: { type: ObjectId, ref: 'Employee' },
@@ -134,6 +181,10 @@ ticketSchema.index({ requester: 1, createdAt: -1 });
 ticketSchema.index({ hod: 1, status: 1, createdAt: -1 });
 ticketSchema.index({ department: 1, status: 1, createdAt: -1 });
 ticketSchema.index({ status: 1, createdAt: -1 });
+ticketSchema.index(
+  { requester: 1, clientRequestId: 1 },
+  { unique: true, partialFilterExpression: { clientRequestId: { $type: 'string' } } },
+);
 
 export const Ticket = model('Ticket', ticketSchema);
 

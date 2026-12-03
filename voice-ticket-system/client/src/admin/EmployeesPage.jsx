@@ -1,6 +1,91 @@
 import { useEffect, useState } from 'react';
 import { formatDate } from '../api.js';
 
+function SignInSupport({ api, employee, notify, onChanged }) {
+  const [issued, setIssued] = useState(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function run(action) {
+    setBusy(true);
+    notify('');
+    try {
+      await action();
+    } catch (err) {
+      notify(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const issue = () =>
+    run(async () => {
+      setIssued(await api.post(`/employees/${employee._id}/access-code`, {}));
+      onChanged();
+    });
+  const unlock = (event) => {
+    event.preventDefault();
+    run(async () => {
+      await api.post(`/employees/${employee._id}/unlock`, { reason });
+      setReason('');
+      notify('Account unlocked.');
+      onChanged();
+    });
+  };
+
+  return (
+    <>
+      <h4>Sign-in</h4>
+      <dl className="facts">
+        <dt>Account</dt>
+        <dd>
+          {employee.activated
+            ? `Activated${employee.activatedAt ? ` ${formatDate(employee.activatedAt)}` : ''}`
+            : 'Not activated yet'}
+        </dd>
+        {employee.locked && (
+          <>
+            <dt>Locked</dt>
+            <dd className="warn">
+              Until {formatDate(employee.lockedUntil)} (too many wrong passwords)
+            </dd>
+          </>
+        )}
+        <dt>Unused code</dt>
+        <dd>
+          {employee.accessCode
+            ? `${employee.accessCode.purpose === 'ACTIVATE' ? 'Activation' : 'Reset'} code, expires ${formatDate(employee.accessCode.expiresAt)}, ${employee.accessCode.attempts} wrong tries`
+            : 'None'}
+        </dd>
+      </dl>
+      {issued && (
+        <div className="callout" role="status">
+          <p>
+            Give this code to {employee.name} in person or by phone. It is shown only once and
+            expires {formatDate(issued.expiresAt)}.
+          </p>
+          <p className="code">{issued.code}</p>
+        </div>
+      )}
+      {employee.active && (
+        <div className="actions">
+          <button className="secondary" disabled={busy} onClick={issue}>
+            {employee.activated ? 'Issue password reset code' : 'Issue activation code'}
+          </button>
+        </div>
+      )}
+      {employee.locked && (
+        <form className="inline" onSubmit={unlock}>
+          <label>
+            Reason for unlocking
+            <input required value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <button disabled={busy}>Unlock</button>
+        </form>
+      )}
+    </>
+  );
+}
+
 function EmployeeDetail({ api, id, notify, onChanged }) {
   const [employee, setEmployee] = useState(null);
   const [form, setForm] = useState(null);
@@ -54,8 +139,6 @@ function EmployeeDetail({ api, id, notify, onChanged }) {
         <dd>{employee.department?.name ?? '—'}</dd>
         <dt>Role</dt>
         <dd>{employee.role}</dd>
-        <dt>Sign-in</dt>
-        <dd>{employee.activated ? 'Activated' : 'Not activated yet'}</dd>
         <dt>Mobile</dt>
         <dd>
           {employee.phone ?? '—'}
@@ -130,6 +213,13 @@ function EmployeeDetail({ api, id, notify, onChanged }) {
           {employee.active ? 'Deactivate' : 'Reactivate'}
         </button>
       </form>
+
+      <SignInSupport
+        api={api}
+        employee={employee}
+        notify={notify}
+        onChanged={() => setVersion((v) => v + 1)}
+      />
 
       <h4>HoD posts</h4>
       {!employee.assignments.length && <p>None.</p>}

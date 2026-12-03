@@ -201,7 +201,7 @@ test('a service department gets a HoD and backup; tickets route to the HoD', { s
     body: { description: 'Emergency lab printer is not working' },
   });
   assert.equal(ticket.data.status, 'ASSIGNED');
-  assert.equal(String(ticket.data.hod), ids.priya);
+  assert.equal(ticket.data.hod._id, ids.priya);
   ids.ticket = ticket.data._id;
 });
 
