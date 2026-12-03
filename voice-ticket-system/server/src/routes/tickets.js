@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { Category, Department, Ticket } from '../models.js';
 import { requireRole } from '../auth.js';
-import { suggestRoute } from '../routing.js';
+import { DEPARTMENT_OWNER_POPULATE, ownerOf, suggestRoute } from '../routing.js';
 import { wrap } from '../http.js';
 
 const LIST_FIELDS =
@@ -29,7 +29,10 @@ export function ticketRoutes({ requireAuth }) {
       const description = String(req.body.description || '').trim();
       if (description.length < 10 || description.length > 5000)
         return res.status(400).json({ error: 'Describe the issue in 10–5000 characters' });
-      const categories = await Category.find({ active: true }).populate('department');
+      const categories = await Category.find({ active: true }).populate({
+        path: 'department',
+        populate: DEPARTMENT_OWNER_POPULATE,
+      });
       const route = suggestRoute(description, categories);
       const ticket = await Ticket.create({
         number: newTicketNumber(),
@@ -108,13 +111,18 @@ export function ticketRoutes({ requireAuth }) {
     requireRole('ADMIN'),
     wrap(async (req, res) => {
       const ticket = await Ticket.findById(req.params.id);
-      const department = await Department.findById(req.body.departmentId);
-      if (!ticket || !department?.active || !department.hod)
-        return res.status(400).json({ error: 'Active department with HoD required' });
+      const department = await Department.findById(req.body.departmentId).populate(
+        DEPARTMENT_OWNER_POPULATE,
+      );
+      const owner = ownerOf(department);
+      if (!ticket || !owner)
+        return res
+          .status(400)
+          .json({ error: 'Choose an active department with an active HoD or backup HoD' });
       if (!['TRIAGE', 'ASSIGNED'].includes(ticket.status))
         return res.status(409).json({ error: 'Only new tickets may be routed' });
       ticket.department = department.id;
-      ticket.hod = department.hod;
+      ticket.hod = owner;
       ticket.status = 'ASSIGNED';
       ticket.events.push({
         by: req.employee.id,

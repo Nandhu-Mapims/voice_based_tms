@@ -1,18 +1,26 @@
 import mongoose from 'mongoose';
 
 const { Schema, model } = mongoose;
+const { ObjectId, Mixed } = Schema.Types;
 const opts = { timestamps: true };
 
 // Index definitions here are for development (MONGO_AUTO_INDEX=true).
 // Production indexes come from server/migrations; keep both in step.
 
+// One collection holds HR home departments and service departments. Only departments with
+// receivesTickets can own categories and tickets. `hod` and `backupHod` are the current holders;
+// their dated history is in HodAssignment, and both are changed only through masters/hod.js.
 export const Department = model(
   'Department',
   new Schema(
     {
       name: { type: String, required: true, trim: true, unique: true },
       code: { type: String, required: true, trim: true, uppercase: true, unique: true },
-      hod: { type: Schema.Types.ObjectId, ref: 'Employee' },
+      receivesTickets: { type: Boolean, default: false },
+      hod: { type: ObjectId, ref: 'Employee' },
+      backupHod: { type: ObjectId, ref: 'Employee' },
+      serviceHours: { type: String, trim: true, maxlength: 200 },
+      escalationContact: { type: String, trim: true, maxlength: 200 },
       active: { type: Boolean, default: true },
     },
     opts,
@@ -25,17 +33,51 @@ export const Employee = model(
     {
       employeeId: { type: String, required: true, trim: true, unique: true },
       name: { type: String, required: true, trim: true },
-      department: { type: Schema.Types.ObjectId, ref: 'Department', index: true },
-      designation: String,
+      department: { type: ObjectId, ref: 'Department', index: true },
+      designation: { type: String, trim: true },
+      employmentType: { type: String, trim: true },
+      email: { type: String, trim: true, lowercase: true },
+      // Stored as +91XXXXXXXXXX. Not verified until a verification flow confirms it (Phase 7);
+      // an HR file is not proof that a number reaches the employee.
       phone: String,
-      passwordHash: { type: String, required: true, select: false },
-      // Incremented whenever existing sessions must end (password change); checked on every request.
+      phoneSource: { type: String, enum: ['HR_IMPORT', 'ADMIN'] },
+      phoneVerified: { type: Boolean, default: false },
+      // No password until the account is activated (Phase 3); such accounts cannot sign in.
+      passwordHash: { type: String, select: false },
+      // Incremented whenever existing sessions must end (password change, deactivation).
       sessionVersion: { type: Number, default: 0 },
+      // Local to this application; HR imports never change it.
       role: { type: String, enum: ['EMPLOYEE', 'HOD', 'ADMIN'], default: 'EMPLOYEE' },
       active: { type: Boolean, default: true },
+      deactivatedAt: Date,
+      source: {
+        system: { type: String, enum: ['HR_IMPORT', 'ADMIN'] },
+        lastImportRun: { type: ObjectId, ref: 'ImportRun' },
+        lastSyncedAt: Date,
+      },
     },
     opts,
   ),
+);
+
+export const HodAssignment = model(
+  'HodAssignment',
+  new Schema(
+    {
+      department: { type: ObjectId, ref: 'Department', required: true },
+      employee: { type: ObjectId, ref: 'Employee', required: true },
+      role: { type: String, enum: ['PRIMARY', 'BACKUP'], required: true },
+      effectiveFrom: { type: Date, required: true },
+      effectiveTo: Date, // empty while current
+      assignedBy: { type: ObjectId, ref: 'Employee' },
+      reason: String,
+      endedBy: { type: ObjectId, ref: 'Employee' },
+      endReason: String,
+    },
+    { ...opts, collection: 'hod_assignments' },
+  )
+    .index({ department: 1, role: 1, effectiveFrom: -1 })
+    .index({ employee: 1, effectiveTo: 1 }),
 );
 
 export const Category = model(
@@ -45,7 +87,7 @@ export const Category = model(
       code: { type: String, required: true, trim: true, uppercase: true, unique: true },
       name: { type: String, required: true, trim: true, unique: true },
       keywords: [{ type: String, trim: true }],
-      department: { type: Schema.Types.ObjectId, ref: 'Department', required: true, index: true },
+      department: { type: ObjectId, ref: 'Department', required: true, index: true },
       active: { type: Boolean, default: true },
     },
     opts,
@@ -55,27 +97,32 @@ export const Category = model(
 const eventSchema = new Schema(
   {
     at: { type: Date, default: Date.now },
-    by: { type: Schema.Types.ObjectId, ref: 'Employee' },
+    by: { type: ObjectId, ref: 'Employee' },
     action: String,
     note: String,
+    // Old and new owner for REASSIGNED events (employee ids; empty `to` means triage).
+    from: String,
+    to: String,
   },
   { _id: false },
 );
 
+export const OPEN_TICKET_STATUSES = ['ASSIGNED', 'IN_PROGRESS', 'RESOLVED'];
+
 const ticketSchema = new Schema(
   {
     number: { type: String, required: true, unique: true },
-    requester: { type: Schema.Types.ObjectId, ref: 'Employee', required: true },
+    requester: { type: ObjectId, ref: 'Employee', required: true },
     description: { type: String, required: true, maxlength: 5000 },
     languageCode: String,
     location: { type: String, trim: true, maxlength: 200 },
-    category: { type: Schema.Types.ObjectId, ref: 'Category' },
-    department: { type: Schema.Types.ObjectId, ref: 'Department' },
-    hod: { type: Schema.Types.ObjectId, ref: 'Employee' },
+    category: { type: ObjectId, ref: 'Category' },
+    department: { type: ObjectId, ref: 'Department' },
+    hod: { type: ObjectId, ref: 'Employee' },
     routing: { type: String, enum: ['AUTO', 'TRIAGE'], required: true },
     status: {
       type: String,
-      enum: ['TRIAGE', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'],
+      enum: ['TRIAGE', ...OPEN_TICKET_STATUSES, 'CLOSED'],
       required: true,
     },
     events: [eventSchema],
@@ -89,3 +136,57 @@ ticketSchema.index({ department: 1, status: 1, createdAt: -1 });
 ticketSchema.index({ status: 1, createdAt: -1 });
 
 export const Ticket = model('Ticket', ticketSchema);
+
+// One run per uploaded HR file: the parsed rows, the column mapping, the preview shown to the
+// admin and the committed result. Kept as the import's audit record.
+export const ImportRun = model(
+  'ImportRun',
+  new Schema(
+    {
+      kind: { type: String, enum: ['EMPLOYEES'], required: true },
+      status: {
+        type: String,
+        enum: ['UPLOADED', 'PREVIEWED', 'COMMITTING', 'COMMITTED', 'FAILED', 'DISCARDED'],
+        required: true,
+      },
+      fileName: String,
+      fileSize: Number,
+      checksum: { type: String, required: true },
+      headers: [String],
+      rows: [[String]],
+      rowNumbers: [Number],
+      mapping: Mixed,
+      options: Mixed,
+      preview: Mixed,
+      result: Mixed,
+      failure: String,
+      uploadedBy: { type: ObjectId, ref: 'Employee' },
+      previewedBy: { type: ObjectId, ref: 'Employee' },
+      committedBy: { type: ObjectId, ref: 'Employee' },
+      committedAt: Date,
+    },
+    { ...opts, collection: 'import_runs' },
+  )
+    .index({ createdAt: -1 })
+    .index({ checksum: 1, status: 1 }),
+);
+
+// Who changed which master record, when, and why.
+export const AuditEvent = model(
+  'AuditEvent',
+  new Schema(
+    {
+      at: { type: Date, default: Date.now },
+      actor: { type: ObjectId, ref: 'Employee' },
+      action: { type: String, required: true },
+      entity: { type: String, required: true },
+      entityId: ObjectId,
+      changes: Mixed,
+      reason: String,
+      importRun: { type: ObjectId, ref: 'ImportRun' },
+    },
+    { collection: 'audit_events' },
+  )
+    .index({ entity: 1, entityId: 1, at: -1 })
+    .index({ at: -1 }),
+);

@@ -53,12 +53,39 @@ npm run dev:server                # http://localhost:2005
 npm run dev:client                # http://localhost:5173 (proxies /api to the server)
 ```
 
-Master data (departments, HoDs, categories) is set up through the admin API for now. The UI only exposes triage. Supply `Authorization: Bearer <admin token>` on each request:
+## Master data (admin)
 
-- `POST /api/departments` with `{ "name": "IT", "code": "IT" }`
-- `POST /api/employees` with `{ "employeeId": "12345", "name": "Example HoD", "role": "HOD", "password": "unique-temporary-password" }`
-- `PATCH /api/departments/:id` with `{ "hod": "<employee _id>", "active": true }`
-- `POST /api/categories` with `{ "code": "IT-EQUIPMENT", "name": "IT equipment", "keywords": ["printer", "computer"], "department": "<department _id>" }`
+Admins get extra tabs in the app:
+
+- **HR import:** upload the HR export (.xlsx or .csv), map its columns, review the preview, then commit.
+- **Employees:** search, edit contact details, change role, deactivate.
+- **Departments & HoDs:** mark service departments, assign the HoD and backup, view post history.
+- **Categories:** routing keywords per service department.
+- **Exceptions:** anything that leaves tickets without an owner.
+
+**How the data behaves**
+
+- **Departments:** home departments from the HR file and service departments are one list. Only departments marked _receives tickets_ can have HoDs and categories.
+- **Who gets a ticket:** the HoD if active, otherwise the backup HoD if active, otherwise triage.
+- **HoD changes** take effect immediately. The previous holder's open tickets move to the new owner, or to triage if there is none, and the move is recorded on each ticket.
+- **Imports:**
+  - Employees are matched on employee ID. Imports never change role, password or sessions, and a blank cell never erases a value.
+  - Imported employees cannot sign in until their account is activated (Phase 3).
+  - Rows with problems are skipped and can be downloaded as a CSV.
+  - Employees missing from the file are deactivated only when the admin ticks that option, and only if they came from an earlier HR import.
+- **Deactivation** blocks sign-in at once, ends existing sessions, and moves the person's open tickets to the backup or to triage. Their past tickets are kept.
+- **Audit:** every change is recorded with who made it, when, and why. Each import run is kept with its file checksum and counts.
+
+Main admin endpoints, all `ADMIN` only:
+
+- `/api/imports/employees` followed by `/api/imports/:id/{preview,commit,discard,issues.csv}`
+- `/api/employees`
+- `/api/departments`, plus `PUT /api/departments/:id/hod` with `{ "role": "PRIMARY" | "BACKUP", "employee": "<_id>" | null, "reason": "..." }`
+- `/api/categories`
+- `/api/masters/exceptions`
+- `/api/audit`
+
+For development data without an HR file, use `npm run seed -w server -- seeds/example.json` and set HoDs on the Departments tab.
 
 ## Checks
 
@@ -72,7 +99,7 @@ node --test test/app.test.js      # one file (run inside server/)
 node --test --test-name-pattern="rate limited" test/app.test.js
 ```
 
-Database tests in `server/test/database.integration.test.js` are skipped unless `TEST_MONGO_URI` points at a MongoDB account that can create and drop databases (CI uses a throwaway service). With the dev container you can use the root account: `mongodb://vts_root:<MONGO_ROOT_PASSWORD>@localhost:27017/?authSource=admin`.
+Database tests (`server/test/*.integration.test.js`) are skipped unless `TEST_MONGO_URI` points at a MongoDB account that can create and drop databases (CI uses a throwaway service). With the dev container you can use the root account: `mongodb://vts_root:<MONGO_ROOT_PASSWORD>@localhost:27017/?authSource=admin`.
 
 ## Configuration
 
@@ -92,7 +119,8 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 ## Milestone boundaries
 
 - Routing is deterministic keyword matching. Ambiguous and unmatched requests reach the admin triage queue.
-- There are no WhatsApp notifications and no HR Excel importer until the master source and notification channel are confirmed.
-- Accounts are created by an admin with unique passwords. There is no public self-registration.
+- There are no WhatsApp notifications yet. Mobile numbers from HR are stored as unverified.
+- HR import does not read old `.xls` files; save them as `.xlsx` first. The column mapping must be confirmed against the real HR export.
+- Imported employees cannot sign in until account activation is built (Phase 3). Admin-created accounts with a password can sign in. There is no public self-registration.
 - Voice audio is passed to Sarvam for transcription and is not stored. Staff can edit the transcript before submitting. Avoid patient identifiers in tickets.
-- Not yet done: password reset or SSO, audit and report pages, attachments, the notification worker, the 30-second recording cap, and testing with real Tamil/English examples.
+- Not yet done: account activation, password reset or SSO, report pages, attachments, the notification worker, the 30-second recording cap, and testing with real Tamil/English examples.

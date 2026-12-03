@@ -1,208 +1,119 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createApi } from './api.js';
+import { TicketsPage } from './pages/TicketsPage.jsx';
+import { EmployeesPage } from './admin/EmployeesPage.jsx';
+import { DepartmentsPage } from './admin/DepartmentsPage.jsx';
+import { CategoriesPage } from './admin/CategoriesPage.jsx';
+import { ImportPage } from './admin/ImportPage.jsx';
+import { ExceptionsPage } from './admin/ExceptionsPage.jsx';
 import './style.css';
 
-const API = import.meta.env.VITE_API_URL || '';
+const ADMIN_PAGES = [
+  { id: 'employees', label: 'Employees', Page: EmployeesPage },
+  { id: 'departments', label: 'Departments & HoDs', Page: DepartmentsPage },
+  { id: 'categories', label: 'Categories', Page: CategoriesPage },
+  { id: 'import', label: 'HR import', Page: ImportPage },
+  { id: 'exceptions', label: 'Exceptions', Page: ExceptionsPage },
+];
 
-async function apiRequest(path, init, auth) {
-  const headers = {
-    ...(init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-    ...(auth ? { Authorization: `Bearer ${auth}` } : {}),
-  };
-  const response = await fetch(`${API}/api${path}`, {
-    ...init,
-    headers: { ...headers, ...init.headers },
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
-  return result;
-}
+const currentView = () => window.location.hash.replace(/^#\/?/, '') || 'tickets';
 
-async function loadTickets(auth, role) {
-  const tickets = await apiRequest('/tickets', {}, auth);
-  const departments = role === 'ADMIN' ? (await apiRequest('/masters', {}, auth)).departments : [];
-  return { tickets, departments };
-}
-
-function App() {
-  const [token, setToken] = useState(() => sessionStorage.getItem('ticket_token') || '');
-  const [user, setUser] = useState(null);
-  const [tickets, setTickets] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [form, setForm] = useState({ employeeId: '', password: '', description: '', location: '' });
+function Login({ onSignedIn }) {
+  const [form, setForm] = useState({ employeeId: '', password: '' });
   const [busy, setBusy] = useState(false);
-  const [recording, setRecording] = useState(false);
   const [message, setMessage] = useState('');
-  const recorderRef = useRef(null);
-  const streamRef = useRef(null);
 
-  const request = (path, init = {}, auth = token) => apiRequest(path, init, auth);
-  function showTickets(data) {
-    setTickets(data.tickets);
-    setDepartments(data.departments);
-  }
-  async function refresh() {
-    showTickets(await loadTickets(token, user?.role));
-  }
-  useEffect(() => {
-    if (!token) return;
-    apiRequest('/me', {}, token)
-      .then((me) => {
-        setUser(me);
-        loadTickets(token, me.role)
-          .then((data) => {
-            setTickets(data.tickets);
-            setDepartments(data.departments);
-          })
-          .catch((err) => setMessage(err.message));
-      })
-      .catch(() => {
-        sessionStorage.removeItem('ticket_token');
-        setToken('');
-      });
-  }, [token]);
-  async function login(event) {
-    event.preventDefault();
-    setBusy(true);
-    setMessage('');
-    try {
-      const result = await request(
-        '/auth/login',
-        {
-          method: 'POST',
-          body: JSON.stringify({ employeeId: form.employeeId, password: form.password }),
-        },
-        '',
-      );
-      sessionStorage.setItem('ticket_token', result.token);
-      setToken(result.token);
-      setUser(result.user);
-    } catch (err) {
-      setMessage(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function startRecording() {
-    try {
-      streamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = ['audio/webm;codecs=opus', 'audio/webm'].find((type) =>
-        MediaRecorder.isTypeSupported(type),
-      );
-      if (!mimeType)
-        throw new Error(
-          'Voice recording is not supported in this browser. Please type your issue.',
-        );
-      const chunks = [];
-      recorderRef.current = new MediaRecorder(streamRef.current, { mimeType });
-      recorderRef.current.ondataavailable = (event) => {
-        if (event.data.size) chunks.push(event.data);
-      };
-      recorderRef.current.onstop = async () => {
-        streamRef.current?.getTracks().forEach((track) => track.stop());
-        setRecording(false);
-        setBusy(true);
-        try {
-          const data = new FormData();
-          data.append('audio', new Blob(chunks, { type: 'audio/webm' }), 'ticket.webm');
-          const result = await request('/transcribe', { method: 'POST', body: data });
-          setForm((current) => ({ ...current, description: result.transcript }));
-          setMessage('Please review the transcript before submitting.');
-        } catch (err) {
-          setMessage(err.message);
-        } finally {
-          setBusy(false);
-        }
-      };
-      recorderRef.current.start();
-      setRecording(true);
-      setMessage('Recording…');
-    } catch (err) {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      setMessage(err.message);
-    }
-  }
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setMessage('');
     try {
-      const ticket = await request('/tickets', {
-        method: 'POST',
-        body: JSON.stringify({ description: form.description, location: form.location }),
-      });
-      setForm((current) => ({ ...current, description: '', location: '' }));
-      setMessage(
-        `Ticket ${ticket.number} submitted: ${ticket.routing === 'AUTO' ? 'assigned to HoD' : 'awaiting department review'}.`,
-      );
-      await refresh();
+      const result = await createApi('').post('/auth/login', form);
+      onSignedIn(result.token, result.user);
     } catch (err) {
       setMessage(err.message);
     } finally {
       setBusy(false);
     }
   }
-  async function changeStatus(ticket, status) {
-    setBusy(true);
-    setMessage('');
-    try {
-      await request(`/tickets/${ticket._id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
-      });
-      await refresh();
-    } catch (err) {
-      setMessage(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function route(ticket, departmentId) {
-    if (!departmentId) return;
-    setBusy(true);
-    setMessage('');
-    try {
-      await request(`/tickets/${ticket._id}/route`, {
-        method: 'PATCH',
-        body: JSON.stringify({ departmentId }),
-      });
-      await refresh();
-    } catch (err) {
-      setMessage(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
+
+  return (
+    <main className="shell login">
+      <h1>MAPIMS Helpdesk</h1>
+      <p>Sign in with your employee account.</p>
+      <form onSubmit={submit}>
+        <label>
+          Employee ID
+          <input
+            required
+            autoComplete="username"
+            value={form.employeeId}
+            onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
+          />
+        </label>
+        <label>
+          Password
+          <input
+            required
+            type="password"
+            autoComplete="current-password"
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+          />
+        </label>
+        <button disabled={busy}>Sign in</button>
+      </form>
+      {message && <p role="alert">{message}</p>}
+    </main>
+  );
+}
+
+function App() {
+  const [token, setToken] = useState(() => sessionStorage.getItem('ticket_token') || '');
+  const [user, setUser] = useState(null);
+  const [view, setView] = useState(currentView);
+  const [message, setMessage] = useState('');
+
+  const signOut = useCallback(() => {
+    sessionStorage.removeItem('ticket_token');
+    setToken('');
+    setUser(null);
+  }, []);
+  const api = useMemo(() => createApi(token, signOut), [token, signOut]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setView(currentView());
+      setMessage('');
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    api
+      .get('/me')
+      .then(setUser)
+      .catch(() => signOut());
+  }, [api, token, signOut]);
+
   if (!token || !user)
     return (
-      <main className="shell login">
-        <h1>MAPIMS Helpdesk</h1>
-        <p>Sign in with your employee account.</p>
-        <form onSubmit={login}>
-          <label>
-            Employee ID
-            <input
-              required
-              autoComplete="username"
-              value={form.employeeId}
-              onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
-            />
-          </label>
-          <label>
-            Password
-            <input
-              required
-              type="password"
-              autoComplete="current-password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
-          </label>
-          <button disabled={busy}>Sign in</button>
-        </form>
-        {message && <p role="alert">{message}</p>}
-      </main>
+      <Login
+        onSignedIn={(newToken, newUser) => {
+          sessionStorage.setItem('ticket_token', newToken);
+          setToken(newToken);
+          setUser(newUser);
+        }}
+      />
     );
+
+  const isAdmin = user.role === 'ADMIN';
+  const adminPage = isAdmin && ADMIN_PAGES.find((page) => page.id === view);
+  const Page = adminPage ? adminPage.Page : TicketsPage;
+
   return (
     <main className="shell">
       <header>
@@ -211,122 +122,29 @@ function App() {
           <h1>Ticket Management</h1>
           <p>Welcome, {user.name}</p>
         </div>
-        <button
-          className="secondary"
-          onClick={() => {
-            sessionStorage.removeItem('ticket_token');
-            setToken('');
-            setUser(null);
-          }}
-        >
+        <button className="secondary" onClick={signOut}>
           Sign out
         </button>
       </header>
+      {isAdmin && (
+        <nav className="tabs" aria-label="Sections">
+          {[{ id: 'tickets', label: 'Tickets' }, ...ADMIN_PAGES].map((page) => (
+            <a
+              key={page.id}
+              href={`#/${page.id}`}
+              aria-current={(adminPage ? adminPage.id : 'tickets') === page.id ? 'page' : undefined}
+            >
+              {page.label}
+            </a>
+          ))}
+        </nav>
+      )}
       {message && (
         <p className="notice" role="status">
           {message}
         </p>
       )}
-      <section className="panel">
-        <h2>Raise a ticket</h2>
-        <p>Describe the issue by voice or type it. Review the text before submission.</p>
-        <div className="voice">
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={recording ? () => recorderRef.current.stop() : startRecording}
-          >
-            {recording ? '■ Stop recording' : '● Record issue'}
-          </button>
-          <span>Voice transcription is editable.</span>
-        </div>
-        <form onSubmit={submit}>
-          <label>
-            Issue description
-            <textarea
-              required
-              minLength="10"
-              maxLength="5000"
-              rows="4"
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-            />
-          </label>
-          <label>
-            Location / unit (optional)
-            <input
-              maxLength="200"
-              value={form.location}
-              onChange={(e) => setForm({ ...form, location: e.target.value })}
-            />
-          </label>
-          <button disabled={busy || recording}>Submit ticket</button>
-        </form>
-      </section>
-      <section className="panel">
-        <div className="row">
-          <h2>{user.role === 'ADMIN' ? 'All tickets' : 'My tickets'}</h2>
-          <button
-            className="secondary"
-            disabled={busy}
-            onClick={() => refresh().catch((err) => setMessage(err.message))}
-          >
-            Refresh
-          </button>
-        </div>
-        {!tickets.length && <p>No tickets yet.</p>}
-        <div className="tickets">
-          {tickets.map((ticket) => (
-            <article key={ticket._id} className="ticket">
-              <div className="row">
-                <strong>{ticket.number}</strong>
-                <span className="badge">{ticket.status.replaceAll('_', ' ')}</span>
-              </div>
-              <p>{ticket.description}</p>
-              <small>
-                Department: {ticket.department?.name || 'Awaiting review'} · Raised by:{' '}
-                {ticket.requester?.name || 'Employee'} ·{' '}
-                {new Date(ticket.createdAt).toLocaleString()}
-              </small>
-              <div className="actions">
-                {user.role === 'ADMIN' && ticket.status === 'TRIAGE' && (
-                  <select
-                    aria-label="Assign department"
-                    defaultValue=""
-                    onChange={(e) => route(ticket, e.target.value)}
-                  >
-                    <option value="">Assign department…</option>
-                    {departments
-                      .filter((d) => d.active && d.hod)
-                      .map((d) => (
-                        <option key={d._id} value={d._id}>
-                          {d.name}
-                        </option>
-                      ))}
-                  </select>
-                )}
-                {(user.role === 'HOD' || user.role === 'ADMIN') && ticket.status === 'ASSIGNED' && (
-                  <button disabled={busy} onClick={() => changeStatus(ticket, 'IN_PROGRESS')}>
-                    Start work
-                  </button>
-                )}
-                {(user.role === 'HOD' || user.role === 'ADMIN') &&
-                  ticket.status === 'IN_PROGRESS' && (
-                    <button disabled={busy} onClick={() => changeStatus(ticket, 'RESOLVED')}>
-                      Mark resolved
-                    </button>
-                  )}
-                {ticket.status === 'RESOLVED' && ticket.requester?._id === user.id && (
-                  <button disabled={busy} onClick={() => changeStatus(ticket, 'CLOSED')}>
-                    Confirm closure
-                  </button>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
+      <Page key={view} api={api} user={user} notify={setMessage} />
     </main>
   );
 }

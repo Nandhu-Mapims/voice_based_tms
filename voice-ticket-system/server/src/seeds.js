@@ -11,6 +11,8 @@ export function validateSeed(data) {
   const departments = (data?.departments ?? []).map((item, index) => ({
     code: requireText(item.code, `departments[${index}].code`).toUpperCase(),
     name: requireText(item.name, `departments[${index}].name`),
+    // Seed files describe service departments, so they receive tickets unless the file says otherwise.
+    receivesTickets: item.receivesTickets ?? true,
     active: item.active ?? true,
   }));
   const categories = (data?.categories ?? []).map((item, index) => {
@@ -59,8 +61,8 @@ export async function applySeed(data) {
     categories: { inserted: 0, updated: 0, unchanged: 0 },
   };
 
-  for (const { code, name, active } of departments) {
-    await upsertByCode(Department, code, { name, active }, summary.departments);
+  for (const { code, name, receivesTickets, active } of departments) {
+    await upsertByCode(Department, code, { name, receivesTickets, active }, summary.departments);
   }
 
   for (const { code, name, department, keywords, active } of categories) {

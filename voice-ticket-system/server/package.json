@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.js\"",
     "migrate": "node src/migrate.js",
     "migrate:status": "node src/migrate.js status",
     "seed": "node src/seed.js",
@@ -17,12 +17,17 @@
     "@vts/shared": "*",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
+    "csv-parse": "^7.0.3",
     "express": "^4.21.2",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.5",
     "multer": "^2.0.0",
-    "pino-http": "^11.0.0"
+    "pino-http": "^11.0.0",
+    "read-excel-file": "^9.3.20"
+  },
+  "devDependencies": {
+    "write-excel-file": "^4.1.1"
   }
 }

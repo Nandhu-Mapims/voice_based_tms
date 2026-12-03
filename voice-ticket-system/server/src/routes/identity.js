@@ -22,7 +22,8 @@ export function identityRoutes({ config, requireAuth, loginLimiters }) {
       if (!employeeId || !password)
         return res.status(400).json({ error: 'Employee ID and password are required' });
       const employee = await Employee.findOne({ employeeId, active: true }).select('+passwordHash');
-      if (!employee || !(await verifyPassword(password, employee.passwordHash)))
+      // Accounts without a password have not been activated yet and cannot sign in.
+      if (!employee?.passwordHash || !(await verifyPassword(password, employee.passwordHash)))
         return res.status(401).json({ error: 'Invalid credentials' });
       res.json({
         token: signSession(employee, config.jwtSecret),

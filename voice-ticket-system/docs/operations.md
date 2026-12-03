@@ -33,6 +33,19 @@ alias dc='docker compose -f compose.staging.yaml'
 - **Redirect:** if `HTTPS_PORT` is not 443, Caddy's HTTP→HTTPS redirect still points to 443. Open the HTTPS port directly, or put the stack behind the server's existing reverse proxy.
 - **Log rotation:** logs are JSON on stdout (`dc logs -f server`). Configure Docker log rotation on the host (`max-size` and `max-file` in `/etc/docker/daemon.json`).
 
+## HR employee import
+
+Run imports from the admin **HR import** tab. Every committed run is kept with its file checksum, column mapping, counts and who committed it.
+
+1. Take a backup before the first import and before any import that deactivates employees.
+2. Upload the HR export as .xlsx or .csv. Check the suggested column mapping; the Employee ID column must be formatted as text in Excel so leading zeros survive.
+3. Read the preview, especially rows with problems, deactivations, HoDs leaving and open tickets that will move. Download the problem rows for HR to correct at the source.
+4. Tick “Deactivate employees missing from this file” only for a complete staff export, never a partial one.
+5. Commit. If anything changed after the preview, the commit is refused with a fresh preview to review.
+6. Afterwards, open **Exceptions** and fix any service department left without a HoD or backup.
+
+A failed commit can be previewed and committed again, because each step is matched on employee ID or department code.
+
 ## Backup
 
 The dump runs inside the MongoDB container as root, using the credentials the container already holds, so no password appears on the host command line. It streams a compressed archive to the host:

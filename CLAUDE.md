@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository layout
 
-- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phase 1 (foundation) is done.
+- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phases 1 (foundation) and 2 (masters: HR import, departments/HoDs, categories) are done.
 - `voice-ticket-system/` is the app. All paths below are relative to it unless they start with `.github/`.
 - The Git root is this folder (branch `main`). CI is defined in `.github/workflows/ci.yml` and runs with `voice-ticket-system` as its working directory.
 - `Voice_Ticket_System_Starter.zip` is the original prototype, kept for reference and ignored by Git.
@@ -32,7 +32,7 @@ npm run bootstrap-admin -w server   # env BOOTSTRAP_ADMIN_ID / BOOTSTRAP_ADMIN_P
 npm run set-password -w server      # env SET_PASSWORD_EMPLOYEE_ID / SET_PASSWORD; ends that user's sessions
 ```
 
-`server/test/database.integration.test.js` is skipped unless `TEST_MONGO_URI` is set. It needs an account that can create and drop databases, so the limited app user is not enough; CI provides one. Staging is `compose.staging.yaml`, and the runbook in `docs/operations.md` covers deploy, backup and restore, and secret rotation.
+`server/test/*.integration.test.js` are skipped unless `TEST_MONGO_URI` is set. `test/support.js` starts the real API against a fresh database, and `masters.integration.test.js` walks through the Phase 2 acceptance scenarios in order. It needs an account that can create and drop databases, so the limited app user is not enough; CI provides one. Staging is `compose.staging.yaml`, and the runbook in `docs/operations.md` covers deploy, backup and restore, and secret rotation.
 
 ## Architecture
 
@@ -52,13 +52,25 @@ npm run set-password -w server      # env SET_PASSWORD_EMPLOYEE_ID / SET_PASSWOR
   - `identity.js` (login, with per-account+IP and per-IP limiters on failures)
   - `transcription.js`
   - `tickets.js`
-  - `masters.js` (admin only)
-- Error handler: it maps multer, bad-JSON, oversize, `CastError`, `ValidationError` and duplicate-key errors to 4xx. Anything else becomes a 500, and the error is attached to `res.err` so pino-http logs it once. Responses include `requestId`.
+  - `masters.js` (admin only: employees, departments and HoDs, categories, exceptions, audit)
+  - `imports.js` (admin only: HR employee import)
+- Throw `HttpError(status, message)` (`http.js`) from route or service code for a safe 4xx; the error handler returns its message.
+- Error handler: it maps `HttpError`, multer, bad-JSON, oversize, `CastError`, `ValidationError` and duplicate-key errors to 4xx. Anything else becomes a 500, and the error is attached to `res.err` so pino-http logs it once. Responses include `requestId`.
 - `auth.js`: JWTs are HS256, 8 h, with payload `{ sub, sv }`. `requireAuth` reloads the employee and rejects the token if the account is inactive or `sv` no longer matches `Employee.sessionVersion`. Incrementing `sessionVersion` ends all of that user's sessions.
-- `models.js`: Mongoose models `Department`, `Employee`, `Category` (unique `code`), and `Ticket`.
-  - Roles are `EMPLOYEE | HOD | ADMIN`.
-  - Ticket statuses are `TRIAGE | ASSIGNED | IN_PROGRESS | RESOLVED | CLOSED`.
-  - History is an embedded `events[]` array.
+- `models.js`: Mongoose models `Department`, `Employee`, `Category` (unique `code`), `Ticket`, `HodAssignment`, `ImportRun`, and `AuditEvent`.
+  - **Departments:** one collection holds HR home departments and service departments. Only `receivesTickets: true` departments can have HoDs or categories. `Department.hod` and `backupHod` are the current holders; `HodAssignment` keeps the dated history.
+  - **Employees:** `passwordHash` is optional, and an account without one cannot sign in (activation comes in Phase 3). `phone` is stored as `+91XXXXXXXXXX` with `phoneSource` and `phoneVerified`; `source` records the last HR import.
+  - Roles are `EMPLOYEE | HOD | ADMIN`. `HOD` is kept in step with HoD posts automatically; admins set only `EMPLOYEE` or `ADMIN`.
+  - Ticket statuses are `TRIAGE | ASSIGNED | IN_PROGRESS | RESOLVED | CLOSED` (`OPEN_TICKET_STATUSES` are the middle three).
+  - Ticket history is an embedded `events[]` array; `REASSIGNED` events carry `from` and `to`.
+- **`masters/hod.js` is the only code that may change `Department.hod` or `backupHod`, or deactivate an employee.** `setHod` and `deactivateEmployee` keep the assignment history, the HoD role, sessions and open tickets consistent, and write audit events. Do not edit those fields directly anywhere else.
+- `audit.js`: call `recordAudit` for every master-data change, with a `changes` map of `{ field: { from, to } }` (see `diffFields`).
+- `imports/`: the HR employee import, in four steps.
+  1. `parse.js` turns .xlsx or .csv into text cells and remembers each row's line number.
+  2. `mapping.js` (pure) suggests and validates the column mapping and checks each row.
+  3. `employees.js` `planImport` computes the full effect without writing, and returns the preview plus a fingerprint.
+  4. Commit re-plans the import, refuses with 409 if the fingerprint changed, then applies it with `bulkWrite` and runs leavers through `deactivateEmployee`.
+  - Imports never touch role, password or sessions, and a blank cell never erases a value.
 - **Indexes are declared twice**, in `models.js` for development auto-indexing and in `migrations/` for production, where `MONGO_AUTO_INDEX` is false. Change both, and use Mongoose's default index names.
 - Migrations: `migrations.js` is the runner and `migrate.js` the CLI. Files are named `migrations/NNN-name.js` and export `description` and `up(db)`.
   - They run forward only, behind a lock document, and the file checksum is recorded.
@@ -66,18 +78,23 @@ npm run set-password -w server      # env SET_PASSWORD_EMPLOYEE_ID / SET_PASSWOR
   - Never edit a migration that has already been applied.
 - `seeds.js` upserts departments and categories by code and writes only when something changed. HoDs are not seeded.
 - Scripts (`migrate`, `seed`, `bootstrap-admin`, `set-password`) use `cli.js`'s `runScript`, which connects with `autoIndex: false`.
-- `routing.js` contains `suggestRoute`, a pure function: substring keyword scoring. It returns `null` (triage) on no match, a tie, or a department that is inactive or has no HoD.
+- `routing.js`:
+  - `ownerOf(department)` returns the active primary HoD, else the active backup, else `null`. The department must be populated with `DEPARTMENT_OWNER_POPULATE`, because an unpopulated reference counts as no owner.
+  - `suggestRoute` is substring keyword scoring. It returns `null` (triage) on no match, a tie, or no owner.
 
 **Ticket lifecycle**
-1. `POST /api/tickets` routes the ticket and copies the department's `hod` onto it (`AUTO` + `ASSIGNED`), or sends it to `TRIAGE`. Because of that copy, changing a department's HoD does not move open tickets.
+1. `POST /api/tickets` routes the ticket and stores the owner in `ticket.hod` (`AUTO` + `ASSIGNED`), or sends it to `TRIAGE`. When a HoD changes or leaves, `masters/hod.js` moves that person's open tickets in the department to the new owner, or to `TRIAGE`.
 2. `PATCH /tickets/:id/route` (admin) assigns a department.
 3. `PATCH /tickets/:id/status` allows these transitions:
    - HoD/admin: `ASSIGNED→IN_PROGRESS→RESOLVED`, and `RESOLVED→IN_PROGRESS`
    - requester: `RESOLVED→CLOSED`
 4. Visibility is enforced by the `GET /tickets` query filter.
 
-**`client/src/main.jsx`**: a single `App` component (prototype UI, to be rebuilt in Phase 3).
-- `apiRequest` and `loadTickets` are module-level helpers. The JWT is kept in `sessionStorage`.
+**`client/src/`**
+- `main.jsx` is the shell: login, then the page chosen by `#/<page>`. Admins also get tabs for the `admin/*Page.jsx` pages.
+- Every page receives `{ api, user, notify }`. `api` is `createApi(token)` from `api.js`, which signs out on a 401; `notify` sets the shared message line.
+- Data loads in `useEffect` keyed on a `version` counter that each page increments to reload.
+- `pages/TicketsPage.jsx` is the prototype ticket UI, to be rebuilt in Phase 3. The JWT is kept in `sessionStorage`.
 - It uses the automatic JSX runtime (`vite.config.js`), so files do not import `React`.
 - It calls same-origin `/api`: Vite proxies it in development, and Caddy routes it in staging.
 
@@ -131,5 +148,5 @@ npm run set-password -w server      # env SET_PASSWORD_EMPLOYEE_ID / SET_PASSWOR
   - password reset or SSO
   - `INFO_REQUESTED`, transfer, reopen, and assignee states
   - old/new values on events, and restricted tickets
-  - the HR import, the master-data UI, notifications, and reports
+  - account activation for imported employees (they have no password), notifications, and reports
 - Rate limits use the in-memory store, which only works with a single API instance.

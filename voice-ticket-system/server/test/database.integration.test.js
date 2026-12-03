@@ -24,7 +24,7 @@ after(async () => {
 
 test('migrations create the indexes once and record what ran', { skip }, async () => {
   const db = mongoose.connection.db;
-  assert.deepEqual(await runMigrations(db), ['001-initial-indexes']);
+  assert.deepEqual(await runMigrations(db), ['001-initial-indexes', '002-master-data']);
   assert.deepEqual(await runMigrations(db), [], 'a second run applies nothing');
 
   const status = await migrationStatus(db);
@@ -67,5 +67,38 @@ test('seeding is idempotent and matches records by code', { skip }, async () => 
   await assert.rejects(
     applySeed({ categories: [{ code: 'X', name: 'X', department: 'NOPE', keywords: [] }] }),
     /unknown department NOPE/,
+  );
+});
+
+test('migration 002 upgrades Phase 1 departments and is safe to re-run', { skip }, async () => {
+  const { up } = await import('../migrations/002-master-data.js');
+  const db = mongoose.connection.db;
+  const hod = new mongoose.Types.ObjectId();
+  const { insertedIds } = await db.collection('departments').insertMany([
+    { code: 'P1-SERVICE', name: 'Phase 1 service', hod, active: true },
+    { code: 'P1-HOME', name: 'Phase 1 home', active: true },
+  ]);
+  await db.collection('categories').insertOne({
+    code: 'P1-CAT',
+    name: 'Phase 1 category',
+    keywords: [],
+    department: insertedIds[0],
+  });
+
+  await up(db);
+  await up(db);
+
+  const service = await db.collection('departments').findOne({ _id: insertedIds[0] });
+  const home = await db.collection('departments').findOne({ _id: insertedIds[1] });
+  assert.equal(service.receivesTickets, true);
+  assert.equal(home.receivesTickets, false);
+  const assignments = await db
+    .collection('hod_assignments')
+    .find({ department: insertedIds[0] })
+    .toArray();
+  assert.equal(assignments.length, 1);
+  assert.deepEqual(
+    [assignments[0].role, String(assignments[0].employee)],
+    ['PRIMARY', String(hod)],
   );
 });
