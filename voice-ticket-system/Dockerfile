@@ -40,6 +40,8 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=worker-deps /app ./
 COPY shared/src shared/src
+# The SLA jobs share the server's models; they need only mongoose, which the worker installs.
+COPY server/src server/src
 COPY worker/src worker/src
 WORKDIR /app/worker
 USER node

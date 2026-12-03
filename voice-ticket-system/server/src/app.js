@@ -13,6 +13,7 @@ import { routingRoutes } from './routes/routing.js';
 import { ticketRoutes } from './routes/tickets.js';
 import { masterRoutes } from './routes/masters.js';
 import { importRoutes } from './routes/imports.js';
+import { slaRoutes } from './routes/sla.js';
 import { HttpError } from './http.js';
 import { createSpeechService } from './speech/service.js';
 
@@ -111,6 +112,7 @@ export function createApp({ config, logger, speechClient, routingClassifier }) {
   api.use(routingRoutes({ requireAuth, classifierAvailable: Boolean(routingClassifier) }));
   api.use(masterRoutes({ config, requireAuth }));
   api.use(importRoutes({ requireAuth }));
+  api.use(slaRoutes({ requireAuth }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found' }));
   app.use('/api', api);
 
@@ -128,6 +130,8 @@ export function createApp({ config, logger, speechClient, routingClassifier }) {
     if (err.name === 'CastError') return reply(400, 'Invalid identifier');
     if (err.name === 'ValidationError') return reply(400, 'Missing or invalid fields');
     if (err.code === 11000) return reply(409, 'Duplicate master record');
+    if (err.name === 'VersionError')
+      return reply(409, 'Someone else changed this ticket just now. Reload it and try again.');
     res.err = err; // pino-http logs it once, on the response line, with the request id.
     reply(500, 'Request could not be completed');
   });

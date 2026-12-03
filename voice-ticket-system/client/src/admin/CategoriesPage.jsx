@@ -8,6 +8,9 @@ const EMPTY = {
   keywords: '',
   autoRoute: true,
   priority: 'NORMAL',
+  restricted: false,
+  responseMinutes: '',
+  resolutionMinutes: '',
   active: true,
 };
 const toForm = (c) => ({
@@ -17,8 +20,12 @@ const toForm = (c) => ({
   keywords: (c.keywords ?? []).join('\n'),
   autoRoute: c.autoRoute !== false,
   priority: c.priority ?? 'NORMAL',
+  restricted: Boolean(c.restricted),
+  responseMinutes: c.sla?.responseMinutes ?? '',
+  resolutionMinutes: c.sla?.resolutionMinutes ?? '',
   active: c.active,
 });
+const minutesText = (m) => (m % 60 === 0 ? `${m / 60} h` : `${m} min`);
 const parseKeywords = (text) =>
   text
     .split(/[\n,]/)
@@ -50,6 +57,15 @@ export function CategoriesPage({ api, notify }) {
       keywords: parseKeywords(form.keywords),
       autoRoute: form.autoRoute,
       priority: form.priority,
+      restricted: form.restricted,
+      // Both blank: the SLA policy's targets for the ticket's priority apply.
+      sla:
+        form.responseMinutes === '' && form.resolutionMinutes === ''
+          ? null
+          : {
+              responseMinutes: Number(form.responseMinutes),
+              resolutionMinutes: Number(form.resolutionMinutes),
+            },
       active: form.active,
     };
     try {
@@ -144,7 +160,34 @@ export function CategoriesPage({ api, notify }) {
                 ))}
               </select>
             </label>
+            <label>
+              Response target (working minutes, blank = SLA policy)
+              <input
+                type="number"
+                min="1"
+                value={form.responseMinutes}
+                onChange={(e) => setForm({ ...form, responseMinutes: e.target.value })}
+              />
+            </label>
+            <label>
+              Resolution target (working minutes, blank = SLA policy)
+              <input
+                type="number"
+                min="1"
+                value={form.resolutionMinutes}
+                onChange={(e) => setForm({ ...form, resolutionMinutes: e.target.value })}
+              />
+            </label>
           </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.restricted}
+              onChange={(e) => setForm({ ...form, restricted: e.target.checked })}
+            />
+            Restricted (HR, payroll and similar): only the receiving department reads these tickets;
+            other admins see routing data only, and they stay out of routing review
+          </label>
           <label className="check">
             <input
               type="checkbox"
@@ -204,6 +247,9 @@ export function CategoriesPage({ api, notify }) {
                 <td>
                   {c.autoRoute === false ? 'Always triage' : 'Automatic'}
                   {c.priority && c.priority !== 'NORMAL' && ` · ${PRIORITY_LABELS[c.priority]}`}
+                  {c.restricted && ' · Restricted'}
+                  {c.sla?.responseMinutes &&
+                    ` · SLA ${minutesText(c.sla.responseMinutes)} / ${minutesText(c.sla.resolutionMinutes)}`}
                 </td>
                 <td>{c.active ? 'Active' : 'Inactive'}</td>
               </tr>

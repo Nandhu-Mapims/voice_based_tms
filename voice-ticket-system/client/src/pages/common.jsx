@@ -8,8 +8,18 @@ export const FILE_ACCEPT = FILE_TYPES.join(',');
 /** A server or connection error in words the employee can act on. */
 export const errorText = (t, err) => (err?.status === 0 ? t('networkError') : err?.message);
 
-export function StatusBadge({ t, status }) {
-  return <span className={`badge status-${status.toLowerCase()}`}>{t(`status_${status}`)}</span>;
+// The employee labels speak to the requester ("waiting for your reply"); staff see these instead.
+const STAFF_STATUS = {
+  INFO_REQUESTED: 'Waiting for employee',
+  RESOLVED: 'Resolved – awaiting confirmation',
+};
+
+export function StatusBadge({ t, status, staff }) {
+  return (
+    <span className={`badge status-${status.toLowerCase()}`}>
+      {(staff && STAFF_STATUS[status]) || t(`status_${status}`)}
+    </span>
+  );
 }
 
 /** Splits picked files into those that can be uploaded and the names of those that cannot. */

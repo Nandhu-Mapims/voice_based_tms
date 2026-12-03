@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository layout
 
-- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phases 1 (foundation), 2 (masters: HR import, departments/HoDs, categories) 3 (sign-in and ticket intake UI), 4 (Sarvam voice integration) and 5 (classification and department routing) are done.
+- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phases 1 (foundation), 2 (masters: HR import, departments/HoDs, categories), 3 (sign-in and ticket intake UI), 4 (Sarvam voice integration), 5 (classification and department routing) and 6 (HoD work queue, collaboration and SLA) are done.
 - `voice-ticket-system/` is the app. All paths below are relative to it unless they start with `.github/`.
 - The Git root is this folder (branch `main`). CI is defined in `.github/workflows/ci.yml` and runs with `voice-ticket-system` as its working directory.
 - `Voice_Ticket_System_Starter.zip` is the original prototype, kept for reference and ignored by Git.
@@ -54,7 +54,8 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
 - Route modules in `routes/` each export `xRoutes({ config, requireAuth, ... })`:
   - `identity.js` (login, `/auth/activate` with a one-time code, `/auth/change-password`, `/me`; login and activate share per-account+IP and per-IP limiters on failures)
   - `transcription.js` (`POST /transcribe` with a per-employee limit, `GET /transcribe/status`, and admin `/voice/usage`, `/voice/settings` for keyterms, `/voice/resume`)
-  - `tickets.js`
+  - `tickets.js` (intake, lists and queue views, `POST /tickets/:id/actions`, assignees, transfer targets, admin route, attachments)
+  - `sla.js` (admin SLA policy)
   - `masters.js` (admin only: employees including access codes and unlock, departments and HoDs, categories, exceptions, audit)
   - `imports.js` (admin only: HR employee import)
 - Throw `HttpError(status, message, code?)` (`http.js`) from route or service code for a safe 4xx; the error handler returns its message, plus `code` when given (the client maps codes such as `NO_SPEECH` or `VOICE_BUSY` to translated text).
@@ -65,10 +66,11 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
   - **Departments:** one collection holds HR home departments and service departments. Only `receivesTickets: true` departments can have HoDs or categories. `Department.hod` and `backupHod` are the current holders; `HodAssignment` keeps the dated history.
   - **Employees:** `passwordHash` is optional, and an account without one cannot sign in until activated with a code. `failedLogins`/`lockedUntil` drive the lockout. `phone` is stored as `+91XXXXXXXXXX` with `phoneSource` and `phoneVerified`; `source` records the last HR import.
   - Roles are `EMPLOYEE | HOD | ADMIN`. `HOD` is kept in step with HoD posts automatically; admins set only `EMPLOYEE` or `ADMIN`.
-  - Ticket statuses are `TRIAGE | ASSIGNED | IN_PROGRESS | RESOLVED | CLOSED` (`OPEN_TICKET_STATUSES` are the middle three).
-  - Ticket history is an embedded `events[]` array; `REASSIGNED` events carry `from` and `to`.
+  - Ticket statuses are `TRIAGE`, `OPEN_TICKET_STATUSES` (`ASSIGNED | IN_PROGRESS | INFO_REQUESTED | RESOLVED`) and `CLOSED_TICKET_STATUSES` (`CLOSED | CANCELLED`).
+  - Ticket history is an embedded `events[]` array with `from`/`to` (old and new value), `note` (the reason), `internal` (hidden from the requester) and `privateNote` (the note is hidden from the requester). `messages[]` holds `REPLY | NOTE | INFO_REQUEST | INFO | RESOLUTION` with `internal` for notes.
+  - Work fields: `assignee` (delegated staff), `transfer` (`PENDING | ACCEPTED | DECLINED | WITHDRAWN`), `sla` (start, targets, due times, first response, pause, escalation level), `resolution`, `resolvedAt`, `closedAt`, `reopenCount`, `restricted` (copied from `Category.restricted`). `Department.businessHours` and `Category.sla` feed the SLA clocks. The ticket schema uses `optimisticConcurrency`; a `VersionError` becomes 409.
   - Intake fields: `location`, `startedWhen`, `serviceStopped`, `source` (VOICE/TEXT), and `clientRequestId` with a partial unique index on `{requester, clientRequestId}`: a repeated submit returns the existing ticket (200) instead of creating another.
-  - Attachments (JPEG/PNG/WebP/PDF, type sniffed from bytes, 5 MB, 3 per ticket, requester only) are stored in the GridFS bucket `attachments`; `ticket.attachments[]` indexes them.
+  - Attachments (JPEG/PNG/WebP/PDF, type sniffed from bytes, 5 MB; 3 per requester, 10 per ticket; staff may mark theirs `internal`) are stored in the GridFS bucket `attachments`; `ticket.attachments[]` indexes them.
   - `ticket.voice` lists the `TranscriptionLog` ids the employee used, and `languageCode` is Sarvam's detection on the last of them. The server only accepts the employee's own successful, unused recordings from the last 24 h; the client's language claim is ignored. `voice.editedPercent` (sent by the client) is how much of the transcript was changed.
   - `TranscriptionLog` (`transcription_logs`) is one row per transcription request with metadata only (duration, outcome, latency, vendor status/code); never audio or transcript text. `Setting` holds admin settings such as `speech.keyterms`.
 - **`masters/hod.js` is the only code that may change `Department.hod` or `backupHod`, or deactivate an employee.** `setHod` and `deactivateEmployee` keep the assignment history, the HoD role, sessions and open tickets consistent, and write audit events. Do not edit those fields directly anywhere else.
@@ -97,22 +99,27 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
   - `settings.js`: defaults and validation for the admin settings (`mode` SUGGEST|AUTO, default SUGGEST; `minScore`, `minLead`, place words, urgent words, variants, `classifier.enabled`), stored in `Setting` `routing.settings`.
   - `service.js`: `currentRules({ actor, reason })` loads settings and active categories and publishes a new `RoutingRuleset` version whenever their hash changed (so seeds and direct edits are versioned too; admin routes pass the actor). `routeTicket` applies the mode (`SUGGEST` turns an `AUTO` decision into triage reason `SUGGEST_MODE`) and returns ticket fields including `routingDetail`. `POST /tickets` falls back to `failedRouting` (triage, reason `ERROR`) if routing throws.
   - `classifier.js`: the optional AI adapter (`createApp({ routingClassifier })`, none wired in). It is asked only for `NO_MATCH`/`LOW_SCORE`/`AMBIGUOUS` when `classifier.enabled`; its answer is validated against active categories and becomes a triage suggestion only, never an assignment.
-  - `metrics.js`: live metrics, corpus evaluation and the review sample. `routes/routing.js` (admin) exposes settings, versions, test, metrics, review, the `RoutingExample` corpus (CSV import/export) and evaluation.
+  - `metrics.js`: live metrics, corpus evaluation and the review sample (restricted tickets excluded). `routes/routing.js` (admin) exposes settings, versions, test, metrics, review, the `RoutingExample` corpus (CSV import/export) and evaluation.
+- `tickets/`: the work queue.
+  - `access.js` is the only place that decides visibility: `relationTo(ticket, employee, led)` gives `requester`, `owner` (current `hod`), `lead` (HoD/backup of the ticket's department), `assignee`, `transferTarget` (HoD of a pending transfer's department), `admin`, `staff` (may act on the work) and `masked` (an uninvolved admin on a restricted ticket: routing data only). `visibleTicket` answers 404 to anyone else; `queueFilter` builds the queue.
+  - `workflow.js` (pure): `allowedActions(ticket, relation, policy)` is the action table; the API refuses anything not in it, and the detail returns it as `actions`.
+  - `actions.js`: `applyAction` records the event (old/new value, reason), moves the SLA clocks and saves; `recordRoutingExample` skips restricted tickets.
+  - `detail.js`: `ticketDetail` shapes the ticket per relation (the requester never gets internal events, messages, files, priority, SLA or routing data; masked admins get no text).
+- `sla/`: `clock.js` (pure business-minute arithmetic in IST, no holidays), `policy.js` (Setting `sla.policy`: targets per priority, default hours, `autoCloseResolvedAfterDays` (null = off), `reopenWindowDays`; `targetsFor` with category overrides), `service.js` (start, respond, pause, resume, recompute, `slaView`, `overdueFilter`) and `jobs.js` (`runSlaSweep`: escalation level 1 on a missed response, level 2 on a missed resolution, once each; auto-close when the policy says so).
 
 **Ticket lifecycle**
 
-1. `POST /api/tickets` routes the ticket and stores the owner in `ticket.hod` (`AUTO` + `ASSIGNED`, `firstAssignedAt`), or sends it to `TRIAGE`; either way it records `priority` and `routingDetail` (ruleset version, reason, suggestion, candidates). When a HoD changes or leaves, `masters/hod.js` moves that person's open tickets in the department to the new owner, or to `TRIAGE`.
+1. `POST /api/tickets` routes the ticket and stores the owner in `ticket.hod` (`AUTO` + `ASSIGNED`, `firstAssignedAt`, SLA clocks started), or sends it to `TRIAGE`; either way it records `priority`, `restricted` (from the suggested category) and `routingDetail` (ruleset version, reason, suggestion, candidates). When a HoD changes or leaves, `masters/hod.js` moves that person's open tickets in the department to the new owner, or to `TRIAGE`; deactivation also removes their delegations.
    `POST /tickets/suggest` returns the likely department as a hint (POST keeps issue text out of URLs and logs).
 2. `PATCH /tickets/:id/route` (admin) assigns a department (optionally a category; the suggested category is kept when the department matches). Moving an `AUTO` assignment is an override: it needs a reason and sets `routingDetail.overridden`. Every routing decision and review upserts one `RoutingExample` per ticket (the corpus).
-3. `PATCH /tickets/:id/status` allows these transitions:
-   - HoD/admin: `ASSIGNED→IN_PROGRESS→RESOLVED`, and `RESOLVED→IN_PROGRESS`
-   - requester: `RESOLVED→CLOSED`
-4. `priority` and `routingInfo` are returned only to the ticket's HoD and admins.
-5. Visibility: `GET /tickets` filters by role (`scope=mine` own tickets, `scope=queue` the HoD's or, for admins, all). Single-ticket routes and attachments use `visibleTicket` (requester, the ticket's current HoD, or admin) and answer 404 otherwise.
+   It also settles a pending transfer, and works on `ASSIGNED | IN_PROGRESS | INFO_REQUESTED` tickets.
+3. Everything else is `POST /tickets/:id/actions` (`START`, `ASSIGN`, `NOTE`, `REPLY`, `REQUEST_INFO`, `ADD_INFO`, `RESOLVE`, `CONFIRM`, `REOPEN`, `PRIORITY`, `TRANSFER_REQUEST/WITHDRAW/ACCEPT/DECLINE`, `CANCEL`), checked against `workflow.js`. Notably: the response clock stops at `START`/`REPLY`/`REQUEST_INFO`/`RESOLVE`; `INFO_REQUESTED` and `RESOLVED` pause the resolution clock; only the requester confirms (`RESOLVED→CLOSED`) or reopens (from `RESOLVED`, or `CLOSED` within `reopenWindowDays`); a reopened closed ticket returns to its owner if still active, else the department's owner, else triage; a transfer moves only when the receiving HoD (or an admin) accepts.
+4. `priority`, `sla`, `assignee`, `transfer` and `routingInfo` are returned only to staff and admins.
+5. Visibility: `GET /tickets` with `scope=mine` (own tickets) or `scope=queue&view=…` (`QUEUE_VIEWS`, filtered by `queueFilter`: owned, delegated, led departments and incoming transfers; admins all); `/tickets/queue-summary` counts the views. Single-ticket routes and attachments use `visibleTicket` and answer 404 otherwise.
 
 **`client/src/`**
 
-- `main.jsx` is the shell: sign-in (`#/activate` for codes), then the page chosen by `#/<page>[/<param>]`: `new` (intake, default), `mine`, `ticket/<id>`, `queue` (HoD/admin), `account`. Admins also get a second row of tabs for the `admin/*Page.jsx` pages.
+- `main.jsx` is the shell: sign-in (`#/activate` for codes), then the page chosen by `#/<page>[/<param>]`: `new` (intake, default), `mine`, `ticket/<id>` (`pages/TicketDetailPage.jsx`, which renders only the `actions` the server offers), `queue` (tab shown to HoDs, admins and staff with `assignedOpen` work from `/me`), `account`. Admins also get a second row of tabs for the `admin/*Page.jsx` pages.
 - Every page receives `{ api, user, t, notify }`. `api` is `createApi(token, onUnauthorized)` from `api.js`; a 401 ends the session with a "session ended" notice, and a failed connection is `ApiError` status 0. `t` is the translator from `i18n.js` (English/Tamil for employee screens; admin screens are English only; the Tamil needs native review).
 - `drafts.js` keeps the unsent ticket in localStorage per employee, with its `clientRequestId`. It survives an expired session and is cleared after a successful submit or an explicit sign-out.
 - `routing.jsx` holds the triage reason texts, priority badge and candidate list shared by the ticket pages and `admin/RoutingPage.jsx`.
@@ -123,13 +130,14 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
 - It uses the automatic JSX runtime (`vite.config.js`), so files do not import `React`.
 - It calls same-origin `/api`: Vite proxies it in development, and Caddy routes it in staging.
 
-**`worker/`**: connects to MongoDB and does nothing else yet. The Phase 7 outbox, notifications and SLA jobs belong here.
+**`worker/`**: runs `runSlaSweep` from `server/src/sla/jobs.js` every minute (the Docker worker image copies `server/src`). Run one instance. The Phase 7 outbox and notifications belong here too.
 
 **Deployment (`compose.staging.yaml`, `Dockerfile` targets `server | worker | web`)**
 
 - `mongo` is on an internal network and runs `deploy/mongo-init` once, which creates a `readWrite` app user.
 - `migrate` is a one-off job that must succeed before `server` starts.
 - `server` uses `TRUST_PROXY=1` and is health-checked with `/health/ready`.
+- `worker` runs the SLA jobs on the backend network only.
 - `web` is Caddy with the built client. It provides HTTPS, CSP and other headers, routes `/api` to the server, and does not expose `/health`. Only `web` publishes ports.
 
 ## Rules from the plan to preserve when extending
@@ -180,8 +188,7 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
 - Whether `codemix` or keyterms help, and how good Tamil recognition is, is unproven until the staff test set (`server/speech-samples/`) has been run and reviewed. Sarvam's audio retention is not stated in its docs and must be confirmed with the vendor.
 - Still to build:
   - SSO or a self-service reset channel (codes are admin-issued for now)
-  - `INFO_REQUESTED`, transfer, reopen, and assignee states; changing a ticket's priority
+  - real SLA targets and working hours from each department (placeholders now), public holidays in the clock
   - real hospital examples in the routing corpus and release thresholds agreed with pilot owners; automatic routing stays in `SUGGEST` mode until then
-  - old/new values on events, and restricted tickets
-  - SLA-based "next expected update" (the receipt shows department service hours only), notifications, and reports
+  - notifications (escalation is only recorded and shown until Phase 7), and reports
 - Rate limits use the in-memory store, which only works with a single API instance.

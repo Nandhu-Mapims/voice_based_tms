@@ -660,14 +660,75 @@ label.compact {
   background: #ececec;
   color: #4b4b4b;
 }
+.status-cancelled {
+  background: #ececec;
+  color: #4b4b4b;
+}
+.status-info_requested,
+.paused {
+  background: #fff1d6;
+  color: #7a4b00;
+}
+.overdue,
+.escalated {
+  background: var(--color-accent-hover);
+  color: var(--text-on-brand);
+}
+.restricted,
+.transfer {
+  background: var(--bg-main);
+  color: var(--text-primary);
+  border: 1px solid var(--border-input);
+}
+.internal-tag {
+  margin-left: 8px;
+  font-size: 0.7rem;
+  padding: 2px 8px;
+}
+.chip .count {
+  margin-left: 8px;
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+.chip.alert {
+  border-color: var(--color-accent-hover);
+}
+.timeline .message {
+  padding: 8px 12px;
+  border-left: 3px solid var(--color-primary);
+  background: var(--color-primary-light);
+  border-radius: 6px;
+}
+.timeline .message.internal {
+  border-left-color: #c58a1c;
+  background: #fff8e8;
+}
+.work {
+  display: grid;
+  gap: 12px;
+  margin: 18px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+}
+details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-primary);
+  margin: 6px 0;
+}
 .description {
   white-space: pre-wrap;
   color: var(--text-primary);
 }
 .timeline {
-  padding-left: 20px;
+  list-style: none;
+  padding-left: 0;
   display: grid;
   gap: 10px;
+}
+.timeline > li {
+  padding-left: 15px;
+  border-left: 3px solid var(--border-color);
 }
 .attachments {
   display: flex;
@@ -750,4 +811,15 @@ label.compact {
   .no-print {
     display: none;
   }
+}
+fieldset.hours {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+}
+fieldset.hours legend {
+  font-weight: 600;
+  padding: 0 6px;
 }

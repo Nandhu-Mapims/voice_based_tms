@@ -200,7 +200,7 @@ test(
     assert.equal(payroll.routingInfo.reason, 'MANUAL_CATEGORY');
     assert.equal(payroll.routingInfo.suggestion.department.name, 'HR');
 
-    const queue = await api.call('GET', '/tickets?scope=queue&status=TRIAGE', {
+    const queue = await api.call('GET', '/tickets?scope=queue&view=triage', {
       token: tokens.ADMIN1,
     });
     assert.ok(

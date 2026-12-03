@@ -30,6 +30,7 @@ test('migrations create the indexes once and record what ran', { skip }, async (
     '003-intake-and-accounts',
     '004-speech-usage',
     '005-routing',
+    '006-work-queue',
   ]);
   assert.deepEqual(await runMigrations(db), [], 'a second run applies nothing');
 

@@ -74,6 +74,7 @@
       "name": "Payroll",
       "department": "HR",
       "autoRoute": false,
+      "restricted": true,
       "keywords": ["salary", "payslip", "pay slip", "payroll", "deduction"]
     }
   ]

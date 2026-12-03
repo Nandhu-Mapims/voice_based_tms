@@ -140,6 +140,8 @@ export async function reviewSample({ kind, days, size, now = new Date() }) {
     createdAt: { $gte: since },
     routing: kind,
     'routingDetail.review.at': { $exists: false },
+    // Reviewers read the text; restricted tickets (payroll and the like) stay out of the sample.
+    restricted: { $ne: true },
   };
   // A triaged ticket is worth reviewing once someone has decided where it goes.
   if (kind === 'TRIAGE') match.department = { $exists: true };

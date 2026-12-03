@@ -5,36 +5,57 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import {
   Category,
+  CLOSED_TICKET_STATUSES,
   Department,
+  MAX_REQUESTER_ATTACHMENTS,
   MAX_TICKET_ATTACHMENTS,
   OPEN_TICKET_STATUSES,
-  RoutingExample,
   Ticket,
+  TICKET_STATUSES,
   TranscriptionLog,
   TICKET_SERVICE_STOPPED,
   TICKET_STARTED_WHEN,
 } from '../models.js';
 import { requireRole } from '../auth.js';
+import { HttpError, wrap } from '../http.js';
 import { routeText } from '../routing/engine.js';
 import { DEPARTMENT_OWNER_POPULATE, ownerOf } from '../routing/owner.js';
 import { currentRules, failedRouting, routeTicket } from '../routing/service.js';
-import { HttpError, wrap } from '../http.js';
+import { overdueFilter, resumeClock, slaContext, slaView, startClock } from '../sla/service.js';
 import { usableTranscriptions } from '../speech/service.js';
+import {
+  ledDepartments,
+  queueFilter,
+  relationTo,
+  sameId,
+  visibleTicket,
+} from '../tickets/access.js';
+import { applyAction, eligibleAssignees, recordRoutingExample } from '../tickets/actions.js';
+import { RESTRICTED_TEXT, ticketDetail } from '../tickets/detail.js';
 
 const LIST_FIELDS =
-  'number description languageCode location status routing serviceStopped category department hod requester createdAt updatedAt';
-// Staff also see the priority and why a ticket is waiting in triage.
-const QUEUE_FIELDS = `${LIST_FIELDS} priority routingDetail.reason`;
-const ALL_STATUSES = ['TRIAGE', ...OPEN_TICKET_STATUSES, 'CLOSED'];
+  'number description languageCode location status routing serviceStopped category department hod requester restricted createdAt updatedAt';
+// Staff also see priority, clocks, delegation, transfers and why a ticket waits in triage.
+const QUEUE_FIELDS = `${LIST_FIELDS} priority routingDetail.reason assignee sla transfer.status transfer.toDepartment`;
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
 const MAX_VOICE_RECORDINGS = 10;
+const WORKING = ['ASSIGNED', 'IN_PROGRESS', 'INFO_REQUESTED'];
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
-// Allowed transitions for the receiving HoD or an admin. The requester may only close a resolved ticket.
-const STAFF_TRANSITIONS = {
-  ASSIGNED: ['IN_PROGRESS'],
-  IN_PROGRESS: ['RESOLVED'],
-  RESOLVED: ['IN_PROGRESS'],
+/** The work-queue views: what each HoD filter means. */
+export const QUEUE_VIEWS = {
+  new: () => ({ status: 'ASSIGNED' }),
+  overdue: (now) => overdueFilter(now),
+  in_progress: () => ({ status: 'IN_PROGRESS' }),
+  waiting: () => ({ status: 'INFO_REQUESTED' }),
+  resolved: () => ({ status: 'RESOLVED' }),
+  team: () => ({ assignee: { $exists: true }, status: { $in: WORKING } }),
+  transfers: () => ({ 'transfer.status': 'PENDING' }),
+  escalated: () => ({ 'sla.escalationLevel': { $gte: 1 }, status: { $in: OPEN_TICKET_STATUSES } }),
+  triage: () => ({ status: 'TRIAGE' }),
+  open: () => ({ status: { $in: ['TRIAGE', ...OPEN_TICKET_STATUSES] } }),
+  closed: () => ({ status: { $in: CLOSED_TICKET_STATUSES } }),
+  all: () => ({}),
 };
 
 // The type is decided from the file's first bytes, never from the name or the browser's claim.
@@ -106,141 +127,20 @@ function optionalText(value, max, name) {
   return trimmed || undefined;
 }
 
-const sameId = (a, b) => a != null && String(a._id ?? a) === String(b);
-const isStaffFor = (ticket, employee) =>
-  employee.role === 'ADMIN' || (employee.role === 'HOD' && sameId(ticket.hod, employee.id));
-const canView = (ticket, employee) =>
-  sameId(ticket.requester, employee.id) || isStaffFor(ticket, employee);
-
-/** Loads a ticket the employee may see; anything else is "not found", so ids reveal nothing. */
-async function visibleTicket(id, employee) {
-  if (!mongoose.isValidObjectId(id)) throw new HttpError(404, 'Ticket not found');
-  const ticket = await Ticket.findById(id);
-  if (!ticket || !canView(ticket, employee)) throw new HttpError(404, 'Ticket not found');
-  return ticket;
+async function detailFor(ticket, employee) {
+  const led = await ledDepartments(employee);
+  return ticketDetail(ticket, relationTo(ticket, employee, led), employee);
 }
 
-/** The ticket as shown on the receipt and detail screens. */
-async function ticketDetail(ticket, employee) {
-  await ticket.populate([
-    {
-      path: 'requester',
-      select: 'employeeId name department',
-      populate: { path: 'department', select: 'name' },
-    },
-    { path: 'department', select: 'name serviceHours' },
-    { path: 'category', select: 'name' },
-    { path: 'hod', select: 'name' },
-    { path: 'events.by', select: 'name' },
-    { path: 'routingDetail.suggestion.department', select: 'name' },
-    { path: 'routingDetail.suggestion.category', select: 'name' },
-    { path: 'routingDetail.review.by', select: 'name' },
-    { path: 'routingDetail.review.department', select: 'name' },
-  ]);
-  const data = ticket.toObject();
-  const staff = isStaffFor(ticket, employee);
-  return {
-    _id: data._id,
-    number: data.number,
-    status: data.status,
-    routing: data.routing,
-    description: data.description,
-    languageCode: data.languageCode,
-    location: data.location,
-    startedWhen: data.startedWhen,
-    serviceStopped: data.serviceStopped,
-    source: data.source,
-    createdAt: data.createdAt,
-    updatedAt: data.updatedAt,
-    requester: data.requester && {
-      _id: data.requester._id,
-      employeeId: data.requester.employeeId,
-      name: data.requester.name,
-      department: data.requester.department?.name ?? null,
-    },
-    department: data.department && {
-      _id: data.department._id,
-      name: data.department.name,
-      serviceHours: data.department.serviceHours ?? null,
-    },
-    category: data.category && { _id: data.category._id, name: data.category.name },
-    hod: data.hod && { _id: data.hod._id, name: data.hod.name },
-    attachments: (data.attachments ?? []).map(({ fileId, name, contentType, size, at }) => ({
-      fileId,
-      name,
-      contentType,
-      size,
-      at,
-    })),
-    events: (data.events ?? []).map(({ at, action, note, by }) => ({
-      at,
-      action,
-      note,
-      by: by?.name ?? null,
-    })),
-    canClose: sameId(data.requester, employee.id) && data.status === 'RESOLVED',
-    canAttach:
-      sameId(data.requester, employee.id) &&
-      data.status !== 'CLOSED' &&
-      (data.attachments?.length ?? 0) < MAX_TICKET_ATTACHMENTS,
-    staffActions: staff ? (STAFF_TRANSITIONS[data.status] ?? []) : [],
-    canRoute: employee.role === 'ADMIN' && ['TRIAGE', 'ASSIGNED'].includes(data.status),
-    // Only the people handling the ticket see its priority and how it was routed.
-    priority: staff ? (data.priority ?? 'NORMAL') : undefined,
-    routingInfo: staff ? routingInfo(data) : undefined,
-  };
-}
-
-function routingInfo(data) {
-  const detail = data.routingDetail;
-  if (!detail) return null;
-  const { suggestion, review, classifier } = detail;
-  return {
-    rulesetVersion: detail.rulesetVersion ?? null,
-    mode: detail.mode ?? null,
-    decision: detail.decision ?? data.routing,
-    reason: detail.reason ?? null,
-    suggestion: suggestion?.department && {
-      source: suggestion.source,
-      department: { _id: suggestion.department._id, name: suggestion.department.name },
-      category: suggestion.category && {
-        _id: suggestion.category._id,
-        name: suggestion.category.name,
-      },
-    },
-    candidates: (detail.candidates ?? []).map((c) => ({
-      departmentId: c.departmentId,
-      departmentName: c.departmentName,
-      score: c.score,
-      categories: c.categories,
-    })),
-    issues: detail.issues ?? null,
-    location: detail.location ?? [],
-    priorityReasons: detail.priorityReasons ?? [],
-    classifier: classifier ?? null,
-    overridden: Boolean(detail.overridden),
-    review: review?.at && {
-      verdict: review.verdict ?? null,
-      department: review.department?.name ?? null,
-      by: review.by?.name ?? null,
-      at: review.at,
-      note: review.note ?? null,
-    },
-  };
-}
-
-function listFilter(employee, scope) {
-  const { role, id } = employee;
-  if (scope === 'mine') return { requester: id };
-  if (scope === 'queue') {
-    if (role === 'ADMIN') return {};
-    if (role === 'HOD') return { hod: id };
-    throw new HttpError(403, 'Not allowed');
-  }
-  // No scope: everything the employee may see.
-  if (role === 'ADMIN') return {};
-  if (role === 'HOD') return { $or: [{ requester: id }, { hod: id }] };
-  return { requester: id };
+/** List rows; restricted tickets an uninvolved admin sees keep only their routing data. */
+function listRow(ticket, employee, led, staffView, now) {
+  const relation = relationTo(ticket, employee, led);
+  const row = relation.masked
+    ? { ...ticket, description: RESTRICTED_TEXT, location: undefined }
+    : { ...ticket };
+  if (staffView) row.slaState = slaView(ticket, now);
+  delete row.sla;
+  return row;
 }
 
 /**
@@ -265,7 +165,7 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
       const findExisting = () =>
         clientRequestId && Ticket.findOne({ requester, clientRequestId: String(clientRequestId) });
       const existing = await findExisting();
-      if (existing) return res.status(200).json(await ticketDetail(existing, req.employee));
+      if (existing) return res.status(200).json(await detailFor(existing, req.employee));
 
       const description = typeof body.description === 'string' ? body.description.trim() : '';
       if (description.length < 10 || description.length > 5000)
@@ -312,38 +212,40 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
         logger?.error({ err, alert: 'routing' }, 'ticket routing failed; sent to triage');
         route = failedRouting(err, { serviceStopped: fields.serviceStopped });
       }
-      let ticket;
+      const now = new Date();
+      const ticket = new Ticket({
+        number: newTicketNumber(),
+        requester,
+        ...fields,
+        ...route,
+        clientRequestId: clientRequestId && String(clientRequestId),
+        events: [
+          {
+            by: requester,
+            at: now,
+            action: 'CREATED',
+            note:
+              route.status === 'ASSIGNED' ? 'Automatically assigned' : 'Awaiting department review',
+            to: route.hod ? String(route.hod) : undefined,
+            privateNote: true,
+          },
+        ],
+      });
+      if (ticket.status === 'ASSIGNED') startClock(ticket, await slaContext(ticket), now);
       try {
-        ticket = await Ticket.create({
-          number: newTicketNumber(),
-          requester,
-          ...fields,
-          ...route,
-          clientRequestId: clientRequestId && String(clientRequestId),
-          events: [
-            {
-              by: requester,
-              action: 'CREATED',
-              note:
-                route.status === 'ASSIGNED'
-                  ? 'Automatically assigned'
-                  : 'Awaiting department review',
-              to: route.hod ? String(route.hod) : undefined,
-            },
-          ],
-        });
+        await ticket.save();
       } catch (err) {
         // Two identical submits raced past the check above; the unique index kept one.
         const winner = err.code === 11000 && (await findExisting());
         if (!winner) throw err;
-        return res.status(200).json(await ticketDetail(winner, req.employee));
+        return res.status(200).json(await detailFor(winner, req.employee));
       }
       if (recordings.length)
         await TranscriptionLog.updateMany(
           { _id: { $in: fields.voice.transcriptions }, ticket: { $exists: false } },
           { $set: { ticket: ticket._id } },
         );
-      res.status(201).json(await ticketDetail(ticket, req.employee));
+      res.status(201).json(await detailFor(ticket, req.employee));
     }),
   );
 
@@ -369,26 +271,77 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
     }),
   );
 
-  // Visibility is enforced by the filter: admin sees all, a HoD sees own + assigned, an employee
-  // sees own. `scope=mine` is the employee's own tickets; `scope=queue` is the work queue.
+  // scope=mine: the employee's own tickets (status=open for unfinished ones).
+  // scope=queue: the work queue — tickets the employee handles, leads or must decide a transfer
+  // on (admins: all), narrowed by view and, for admins, department.
   router.get(
     '/tickets',
     requireAuth,
     wrap(async (req, res) => {
-      const filter = listFilter(req.employee, req.query.scope);
-      const { status } = req.query;
-      if (status === 'open') filter.status = { $in: ['TRIAGE', ...OPEN_TICKET_STATUSES] };
-      else if (ALL_STATUSES.includes(status)) filter.status = status;
-      else if (status) throw new HttpError(400, 'Unknown status filter');
-      const staffView = req.query.scope === 'queue' && req.employee.role !== 'EMPLOYEE';
-      res.json(
-        await Ticket.find(filter)
-          .select(staffView ? QUEUE_FIELDS : LIST_FIELDS)
-          .sort({ createdAt: -1 })
-          .limit(100)
-          .populate('department', 'name')
-          .populate('requester', 'name employeeId'),
+      const { scope = 'mine', view = 'open', status, department } = req.query;
+      const employee = req.employee;
+      const now = new Date();
+      const led = await ledDepartments(employee);
+      let filter;
+      let sort = { createdAt: -1 };
+      const staffView = scope === 'queue';
+      if (scope === 'mine') {
+        filter = { requester: employee._id };
+        if (status === 'open') filter.status = { $nin: CLOSED_TICKET_STATUSES };
+        else if (TICKET_STATUSES.includes(status)) filter.status = status;
+        else if (status) throw new HttpError(400, 'Unknown status filter');
+      } else if (scope === 'queue') {
+        if (!QUEUE_VIEWS[view]) throw new HttpError(400, 'Unknown view');
+        const parts = [queueFilter(employee, led), QUEUE_VIEWS[view](now)];
+        if (department) {
+          if (!mongoose.isValidObjectId(department)) throw new HttpError(400, 'Unknown department');
+          parts.push({ department: new mongoose.Types.ObjectId(String(department)) });
+        }
+        filter = { $and: parts };
+        if (view === 'overdue') sort = { 'sla.resolutionDueAt': 1 };
+      } else throw new HttpError(400, 'Unknown scope');
+
+      const tickets = await Ticket.find(filter)
+        .select(staffView ? QUEUE_FIELDS : LIST_FIELDS)
+        .sort(sort)
+        .limit(200)
+        .populate('department', 'name')
+        .populate('requester', 'name employeeId')
+        .populate(
+          staffView
+            ? [
+                { path: 'assignee', select: 'name' },
+                { path: 'transfer.toDepartment', select: 'name' },
+              ]
+            : [],
+        )
+        .lean();
+      res.json(tickets.map((t) => listRow(t, employee, led, staffView, now)));
+    }),
+  );
+
+  // Counts for the work-queue filters.
+  router.get(
+    '/tickets/queue-summary',
+    requireAuth,
+    wrap(async (req, res) => {
+      const now = new Date();
+      const base = queueFilter(req.employee, await ledDepartments(req.employee));
+      const views = [
+        'new',
+        'overdue',
+        'in_progress',
+        'waiting',
+        'resolved',
+        'team',
+        'transfers',
+        'escalated',
+      ];
+      if (req.employee.role === 'ADMIN') views.push('triage');
+      const counts = await Promise.all(
+        views.map((view) => Ticket.countDocuments({ $and: [base, QUEUE_VIEWS[view](now)] })),
       );
+      res.json(Object.fromEntries(views.map((view, i) => [view, counts[i]])));
     }),
   );
 
@@ -396,45 +349,64 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
     '/tickets/:id',
     requireAuth,
     wrap(async (req, res) => {
-      const ticket = await visibleTicket(req.params.id, req.employee);
-      res.json(await ticketDetail(ticket, req.employee));
+      const { ticket, relation } = await visibleTicket(req.params.id, req.employee);
+      res.json(await ticketDetail(ticket, relation, req.employee));
     }),
   );
 
-  router.patch(
-    '/tickets/:id/status',
+  // Every workflow step: { action, text?, assigneeId?, priority?, departmentId?, categoryId? }.
+  router.post(
+    '/tickets/:id/actions',
     requireAuth,
     wrap(async (req, res) => {
-      const ticket = await visibleTicket(req.params.id, req.employee);
-      const isRequester = sameId(ticket.requester, req.employee.id);
-      const nextStatus = String(req.body?.status || '');
-      const allowed =
-        (isRequester && ticket.status === 'RESOLVED' && nextStatus === 'CLOSED') ||
-        (isStaffFor(ticket, req.employee) &&
-          (STAFF_TRANSITIONS[ticket.status] || []).includes(nextStatus));
-      if (!allowed) throw new HttpError(403, 'This status change is not allowed');
-      ticket.status = nextStatus;
-      ticket.events.push({
-        by: req.employee.id,
-        action: nextStatus,
-        note: String(req.body?.note || '').slice(0, 500),
-      });
-      await ticket.save();
-      res.json(await ticketDetail(ticket, req.employee));
+      const { ticket, relation } = await visibleTicket(req.params.id, req.employee);
+      await applyAction({ ticket, relation, actor: req.employee, input: req.body ?? {} });
+      res.json(await detailFor(ticket, req.employee));
     }),
   );
 
-  // An admin assigns a triaged ticket, or moves a new one to another department. Every such
-  // decision becomes a routing example, so the rules can be checked against it later. Changing
-  // an automatic assignment is an override and needs a reason.
+  // Departments the ticket could be transferred to: active, receiving tickets, with an owner.
+  router.get(
+    '/tickets/:id/transfer-targets',
+    requireAuth,
+    wrap(async (req, res) => {
+      const { ticket, relation } = await visibleTicket(req.params.id, req.employee);
+      if (!(relation.owner || relation.lead || relation.admin))
+        throw new HttpError(403, 'Not allowed');
+      const departments = await Department.find({
+        active: true,
+        receivesTickets: true,
+        _id: { $ne: ticket.department },
+      })
+        .sort({ name: 1 })
+        .populate(DEPARTMENT_OWNER_POPULATE);
+      res.json(departments.filter((d) => ownerOf(d)).map((d) => ({ _id: d._id, name: d.name })));
+    }),
+  );
+
+  // Who the work can be delegated to.
+  router.get(
+    '/tickets/:id/assignees',
+    requireAuth,
+    wrap(async (req, res) => {
+      const { ticket, relation } = await visibleTicket(req.params.id, req.employee);
+      if (!(relation.owner || relation.lead || (relation.admin && relation.staff)))
+        throw new HttpError(403, 'Not allowed');
+      res.json(await eligibleAssignees(ticket));
+    }),
+  );
+
+  // An admin assigns a triaged ticket, or moves one that is with a department (also how a
+  // disputed transfer is settled). Moving a ticket that is already with a department needs a
+  // reason. Every such decision becomes a routing example, so the rules can be checked against it.
   router.patch(
     '/tickets/:id/route',
     requireAuth,
     requireRole('ADMIN'),
     wrap(async (req, res) => {
-      const ticket = await visibleTicket(req.params.id, req.employee);
-      if (!['TRIAGE', 'ASSIGNED'].includes(ticket.status))
-        throw new HttpError(409, 'Only new tickets may be routed');
+      const { ticket } = await visibleTicket(req.params.id, req.employee);
+      if (!['TRIAGE', ...WORKING].includes(ticket.status))
+        throw new HttpError(409, 'Only tickets that are not resolved or closed may be routed');
       const department = mongoose.isValidObjectId(req.body?.departmentId)
         ? await Department.findById(req.body.departmentId).populate(DEPARTMENT_OWNER_POPULATE)
         : null;
@@ -448,33 +420,48 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
         category = mongoose.isValidObjectId(req.body.categoryId)
           ? await Category.findOne({ _id: req.body.categoryId, active: true })
           : null;
-        if (!category || !sameId(category.department, department.id))
+        if (!category || !sameId(category.department, department._id))
           throw new HttpError(400, 'Choose an active category of that department');
-      } else if (suggestion?.category && sameId(suggestion.department, department.id)) {
+      } else if (suggestion?.category && sameId(suggestion.department, department._id)) {
         category = await Category.findOne({ _id: suggestion.category, active: true });
+      } else if (ticket.category && sameId(ticket.department, department._id)) {
+        category = await Category.findById(ticket.category);
       }
 
       const reason = optionalText(req.body?.reason, 500, 'Reason');
-      const changesDepartment = !sameId(ticket.department, department.id);
-      const override =
-        ticket.routing === 'AUTO' && ticket.status === 'ASSIGNED' && changesDepartment;
-      if (override && (!reason || reason.length < 3))
-        throw new HttpError(400, 'Give a reason for changing an automatic assignment');
+      const changesDepartment = !sameId(ticket.department, department._id);
+      const moving = Boolean(ticket.department) && changesDepartment;
+      if (moving && (!reason || reason.length < 3))
+        throw new HttpError(400, 'Give a reason for moving the ticket to another department');
       if (!changesDepartment && sameId(ticket.hod, owner))
         throw new HttpError(409, 'The ticket is already with that department');
 
+      const now = new Date();
       const fromDepartment = ticket.department
         ? (await Department.findById(ticket.department).select('name'))?.name
         : null;
       const previousOwner = ticket.hod;
-      ticket.department = department.id;
+      if (ticket.sla?.pausedAt && ticket.status === 'INFO_REQUESTED')
+        resumeClock(ticket, await slaContext(ticket), now);
+      ticket.department = department._id;
       ticket.category = category?._id ?? undefined;
+      if (category) ticket.restricted = category.restricted;
       ticket.hod = owner;
+      if (changesDepartment) ticket.assignee = undefined;
       ticket.status = 'ASSIGNED';
-      ticket.firstAssignedAt ??= new Date();
-      if (override) ticket.set('routingDetail.overridden', true);
+      ticket.firstAssignedAt ??= now;
+      if (ticket.transfer?.status === 'PENDING') {
+        ticket.set(
+          'transfer.status',
+          sameId(ticket.transfer.toDepartment, department._id) ? 'ACCEPTED' : 'WITHDRAWN',
+        );
+        ticket.set('transfer.decidedBy', req.employee._id);
+        ticket.set('transfer.decidedAt', now);
+      }
+      if (ticket.routing === 'AUTO' && moving) ticket.set('routingDetail.overridden', true);
       ticket.events.push({
-        by: req.employee.id,
+        at: now,
+        by: req.employee._id,
         action: 'ROUTED',
         note: [
           fromDepartment
@@ -486,44 +473,42 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
           .join('. '),
         from: previousOwner ? String(previousOwner) : undefined,
         to: String(owner),
+        privateNote: true,
       });
+      startClock(ticket, await slaContext(ticket), now);
       await ticket.save();
-
-      // One example per ticket: a later correction replaces the earlier one.
-      await RoutingExample.updateOne(
-        { ticket: ticket._id },
-        {
-          $set: {
-            text: ticket.description,
-            department: department._id,
-            category: category?._id ?? null,
-            source: override ? 'OVERRIDE' : 'TRIAGE',
-            note: reason ?? null,
-            addedBy: req.employee._id,
-            active: true,
-          },
-        },
-        { upsert: true },
-      );
-      res.json(await ticketDetail(ticket, req.employee));
+      await recordRoutingExample(ticket, {
+        department: department._id,
+        category: category?._id,
+        source: ticket.routing === 'AUTO' && moving ? 'OVERRIDE' : 'TRIAGE',
+        note: reason,
+        actor: req.employee._id,
+      });
+      res.json(await detailFor(ticket, req.employee));
     }),
   );
 
-  // A photo or document added by the requester (JPEG, PNG, WebP or PDF; 5 MB; 3 per ticket).
+  // A photo or document. The requester may add a few; the department's staff may add more,
+  // marked internal if the requester should not see them.
   router.post(
     '/tickets/:id/attachments',
     requireAuth,
     attachmentUpload.single('file'),
     wrap(async (req, res) => {
-      const ticket = await visibleTicket(req.params.id, req.employee);
-      if (!sameId(ticket.requester, req.employee.id))
-        throw new HttpError(403, 'Only the person who raised the ticket can add files');
-      if (ticket.status === 'CLOSED') throw new HttpError(409, 'The ticket is closed');
+      const { ticket, relation } = await visibleTicket(req.params.id, req.employee);
+      if (relation.masked || !(relation.staff || relation.requester))
+        throw new HttpError(403, 'Not allowed to add files to this ticket');
+      if (CLOSED_TICKET_STATUSES.includes(ticket.status))
+        throw new HttpError(409, 'The ticket is closed');
+      const mine = ticket.attachments.filter((a) => sameId(a.by, req.employee._id)).length;
+      if (!relation.staff && mine >= MAX_REQUESTER_ATTACHMENTS)
+        throw new HttpError(409, `At most ${MAX_REQUESTER_ATTACHMENTS} files per ticket`);
       if (ticket.attachments.length >= MAX_TICKET_ATTACHMENTS)
         throw new HttpError(409, `At most ${MAX_TICKET_ATTACHMENTS} files per ticket`);
       if (!req.file?.size) throw new HttpError(400, 'Choose a file to attach');
       const contentType = detectAttachmentType(req.file.buffer);
       if (!contentType) throw new HttpError(400, 'Attach a JPEG, PNG or WebP photo, or a PDF');
+      const internal = relation.staff && req.body?.internal === 'true';
 
       const name = safeFileName(req.file.originalname, contentType);
       const bucket = attachmentBucket();
@@ -539,7 +524,7 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
       const { modifiedCount } = await Ticket.updateOne(
         {
           _id: ticket._id,
-          status: { $ne: 'CLOSED' },
+          status: { $nin: CLOSED_TICKET_STATUSES },
           [`attachments.${MAX_TICKET_ATTACHMENTS - 1}`]: { $exists: false },
         },
         {
@@ -550,8 +535,14 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
               contentType,
               size: req.file.size,
               by: req.employee._id,
+              internal: internal || undefined,
             },
-            events: { by: req.employee._id, action: 'ATTACHMENT_ADDED', note: name },
+            events: {
+              by: req.employee._id,
+              action: 'ATTACHMENT_ADDED',
+              note: name,
+              internal: internal || undefined,
+            },
           },
         },
       );
@@ -559,7 +550,7 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
         await bucket.delete(upload.id);
         throw new HttpError(409, `At most ${MAX_TICKET_ATTACHMENTS} files per ticket`);
       }
-      res.status(201).json({ fileId: upload.id, name, contentType, size: req.file.size });
+      res.status(201).json({ fileId: upload.id, name, contentType, size: req.file.size, internal });
     }),
   );
 
@@ -567,9 +558,11 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
     '/tickets/:id/attachments/:fileId',
     requireAuth,
     wrap(async (req, res) => {
-      const ticket = await visibleTicket(req.params.id, req.employee);
+      const { ticket, relation } = await visibleTicket(req.params.id, req.employee);
       const attachment = ticket.attachments.find((a) => sameId(a.fileId, req.params.fileId));
-      if (!attachment) throw new HttpError(404, 'File not found');
+      const publicOnly = !relation.staff && !relation.admin && !relation.transferTarget;
+      if (!attachment || relation.masked || (publicOnly && attachment.internal))
+        throw new HttpError(404, 'File not found');
       const disposition = attachment.contentType.startsWith('image/') ? 'inline' : 'attachment';
       res.set({
         'Content-Type': attachment.contentType,

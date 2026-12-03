@@ -60,6 +60,17 @@ services:
       retries: 5
       start_period: 10s
 
+  # Timed SLA jobs (escalation, approved auto-close). Run exactly one.
+  worker:
+    build: { context: ., target: worker }
+    image: voice-tickets-worker:staging
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      mongo: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    networks: [backend]
+
   web:
     build: { context: ., target: web }
     image: voice-tickets-web:staging

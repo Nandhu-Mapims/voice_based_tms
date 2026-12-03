@@ -2,6 +2,7 @@ import express from 'express';
 import { attemptLogin, changePassword, redeemAccessCode } from '../accounts.js';
 import { signSession } from '../auth.js';
 import { wrap } from '../http.js';
+import { OPEN_TICKET_STATUSES, Ticket } from '../models.js';
 
 function readCredential(value, maxLength) {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
@@ -26,6 +27,11 @@ export async function publicUser(employee) {
     role: employee.role,
     department: employee.department?.name ?? null,
     designation: employee.designation ?? null,
+    // Staff who are not HoDs still need the work queue when tickets are delegated to them.
+    assignedOpen: await Ticket.countDocuments({
+      assignee: employee._id,
+      status: { $in: OPEN_TICKET_STATUSES },
+    }),
   };
 }
 

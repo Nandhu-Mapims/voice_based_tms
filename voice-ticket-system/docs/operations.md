@@ -113,6 +113,14 @@ To restore over the live database, stop the API first (`dc stop server web`). Th
 - **Changing keywords or thresholds:** check the draft against the corpus first ("Check these settings against the corpus"). Seed files also publish a new version the next time a ticket is routed.
 - **Monitoring:** a routing failure keeps the ticket in triage and writes a log line with `"alert":"routing"`. Watch the Routing page metrics weekly during the pilot: tickets waiting in triage, overrides and the wrong-owner rate.
 
+## Work queue and SLA
+
+- **Before the pilot:** each service department agrees its response and resolution targets and its working hours. Enter them on the SLA page (targets per priority, with a reason) and on Departments & HoDs (working hours); category targets go on the Categories page. Mark HR, payroll and similar categories as restricted.
+- **Worker:** the `worker` service runs the SLA sweep every minute. Run one instance only. If it stops, nothing is escalated or auto-closed, but tickets keep working; a failed sweep writes a log line with `"alert":"sla"`. Check it with `dc logs worker`.
+- **Escalation:** a missed response target raises the ticket to level 1 (backup HoD), a missed resolution target to level 2 (administrators), each once, as an internal event. Until Phase 7 notifications, HoDs and admins should check the Overdue and Escalated views daily.
+- **Automatic closure** of resolved tickets stays off until management approves the number of days. Record the approval reference in the reason when switching it on.
+- **Changing a target** applies to tickets as departments receive them, or when their priority or department changes; due times already set are not moved.
+
 ## Rolling back a release
 
 Images are rebuilt from the checked-out commit. To roll back, check out the previous tag and run `dc up -d --build`. Migrations only run forward, so a release whose migration changed data needs the backup taken before deploying.

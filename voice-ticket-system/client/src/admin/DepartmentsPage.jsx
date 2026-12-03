@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { formatDate } from '../api.js';
 import { EmployeePicker } from './EmployeePicker.jsx';
+import { HoursEditor, hoursMode, hoursValue, initialHours } from './HoursEditor.jsx';
 
 const holder = (person) =>
   person ? `${person.name} (${person.employeeId})${person.active ? '' : ' — inactive'}` : 'None';
@@ -84,6 +85,10 @@ function DepartmentDetail({ api, department, notify, onChanged }) {
     serviceHours: department.serviceHours ?? '',
     escalationContact: department.escalationContact ?? '',
   });
+  const [hours, setHours] = useState(() => ({
+    mode: hoursMode(department.businessHours),
+    value: initialHours(department.businessHours),
+  }));
   const [history, setHistory] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -99,7 +104,10 @@ function DepartmentDetail({ api, department, notify, onChanged }) {
     setBusy(true);
     notify('');
     try {
-      await api.patch(`/departments/${department._id}`, form);
+      await api.patch(`/departments/${department._id}`, {
+        ...form,
+        businessHours: hoursValue(hours.mode, hours.value),
+      });
       notify('Department saved.');
       onChanged();
     } catch (err) {
@@ -144,6 +152,15 @@ function DepartmentDetail({ api, department, notify, onChanged }) {
           />
           Receives tickets (service department)
         </label>
+        {form.receivesTickets && (
+          <HoursEditor
+            legend="Working hours for SLA clocks (India time)"
+            mode={hours.mode}
+            hours={hours.value}
+            allowDefault
+            onChange={(mode, value) => setHours({ mode, value })}
+          />
+        )}
         <label className="check">
           <input
             type="checkbox"

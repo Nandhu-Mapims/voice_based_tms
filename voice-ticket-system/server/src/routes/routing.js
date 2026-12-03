@@ -187,7 +187,7 @@ export function routingRoutes({ requireAuth, classifierAvailable = false }) {
       const ticket = mongoose.isValidObjectId(req.params.ticketId)
         ? await Ticket.findById(req.params.ticketId)
         : null;
-      if (!ticket) throw new HttpError(404, 'Ticket not found');
+      if (!ticket || ticket.restricted) throw new HttpError(404, 'Ticket not found');
       const department = await receivingDepartment(req.body?.departmentId);
       const note = optionalNote(req.body?.note);
       const proposed = ticket.routingDetail?.suggestion?.department;

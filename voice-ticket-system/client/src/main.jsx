@@ -5,7 +5,9 @@ import { clearDraft } from './drafts.js';
 import { storedLanguage, storeLanguage, translator } from './i18n.js';
 import { ActivatePage, LanguagePicker, LoginPage } from './pages/SignIn.jsx';
 import { NewTicketPage } from './pages/NewTicketPage.jsx';
-import { MyTicketsPage, QueuePage, TicketDetailPage } from './pages/TicketPages.jsx';
+import { MyTicketsPage, QueuePage } from './pages/TicketPages.jsx';
+import { TicketDetailPage } from './pages/TicketDetailPage.jsx';
+import { SlaPage } from './admin/SlaPage.jsx';
 import { AccountPage } from './pages/AccountPage.jsx';
 import { EmployeesPage } from './admin/EmployeesPage.jsx';
 import { ActivationCodesPage } from './admin/ActivationCodesPage.jsx';
@@ -25,6 +27,7 @@ const ADMIN_PAGES = [
   { id: 'departments', label: 'Departments & HoDs', Page: DepartmentsPage },
   { id: 'categories', label: 'Categories', Page: CategoriesPage },
   { id: 'routing', label: 'Routing', Page: RoutingPage },
+  { id: 'sla', label: 'SLA', Page: SlaPage },
   { id: 'import', label: 'HR import', Page: ImportPage },
   { id: 'exceptions', label: 'Exceptions', Page: ExceptionsPage },
   { id: 'voice', label: 'Voice', Page: VoicePage },
@@ -108,11 +111,12 @@ function App() {
   if (!user) return <p className="shell">…</p>;
 
   const isAdmin = user.role === 'ADMIN';
-  const isStaff = isAdmin || user.role === 'HOD';
+  // Staff who are not HoDs get the queue while work is delegated to them.
+  const hasQueue = isAdmin || user.role === 'HOD' || user.assignedOpen > 0;
   const nav = [
     { id: 'new', label: t('navNew') },
     { id: 'mine', label: t('navMine') },
-    ...(isStaff ? [{ id: 'queue', label: t('navQueue') }] : []),
+    ...(hasQueue ? [{ id: 'queue', label: t('navQueue') }] : []),
     { id: 'account', label: t('navAccount') },
   ];
   const adminPage = isAdmin && ADMIN_PAGES.find((page) => page.id === route.page);
@@ -121,7 +125,7 @@ function App() {
   let content;
   if (adminPage) content = <adminPage.Page {...props} />;
   else if (route.page === 'mine') content = <MyTicketsPage {...props} />;
-  else if (route.page === 'queue' && isStaff) content = <QueuePage {...props} />;
+  else if (route.page === 'queue') content = <QueuePage {...props} />;
   else if (route.page === 'ticket' && route.param)
     content = <TicketDetailPage {...props} id={route.param} />;
   else if (route.page === 'account') content = <AccountPage {...props} onSession={startSession} />;

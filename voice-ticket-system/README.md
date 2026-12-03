@@ -14,7 +14,7 @@ An npm workspace with one lockfile:
 | --------- | ------------------------------------------------------------------------------------- |
 | `server/` | Express API, migrations, seed files, admin scripts                                    |
 | `client/` | React app (Vite)                                                                      |
-| `worker/` | Background process; notifications and SLA reminders arrive in Phase 7                 |
+| `worker/` | Background process: SLA escalation and approved auto-close; notifications in Phase 7  |
 | `shared/` | Configuration loading/validation and the structured logger, used by server and worker |
 | `deploy/` | Caddy reverse-proxy config and the MongoDB first-start script                         |
 
@@ -59,8 +59,18 @@ npm run dev:client                # http://localhost:5173 (proxies /api to the s
 - **Locking:** `LOGIN_LOCKOUT_THRESHOLD` wrong passwords in a row lock the account for `LOGIN_LOCKOUT_MINUTES`; an admin can unlock it sooner. Sessions last 8 hours.
 - **Report an issue:** record up to 28 seconds (Tamil, English, mixed, or detect automatically) or type. The transcript is editable, and the employee is asked to check names, room numbers and technical words. Guided questions (what, where, when, is the service stopped), an optional photo or PDF, a likely-department hint, and a draft kept on the device until it is sent or the employee signs out.
 - **Duplicate taps** return the same ticket: each draft carries a request ID that the server deduplicates.
-- **Receipt, My tickets, ticket detail** with history and files; the employee confirms closure when a ticket is resolved. HoDs and admins have a **Work queue**.
+- **Receipt, My tickets, ticket detail** with the department's updates and history. The employee answers questions from the department, adds information, confirms the fix or reopens the ticket with a reason (also within the reopen window after closing), and can cancel an unfinished ticket.
 - English and Tamil labels (switch at the top). The Tamil wording needs review by staff before the pilot.
+
+## Work queue (HoDs, delegated staff, admins)
+
+- **Views with counts:** new, overdue, in progress, waiting for the employee, resolved, delegated, transfers, escalated (admins also triage), plus all open, closed and all. Admins can filter by department. Staff who are not HoDs see the queue while work is delegated to them.
+- **On a ticket:** acknowledge and start; reply to the employee; internal notes and internal files the employee never sees; ask the employee a question (the resolution clock pauses); resolve with a summary; delegate to a member of the department's staff; change the priority with a reason; ask another department to take the ticket.
+- **Transfers** wait for the receiving HoD, who accepts or declines with a reason. A disagreement is settled by an admin routing the ticket. Accepted transfers go into the routing test corpus.
+- **SLA clocks:** response and resolution targets per priority (SLA page), optionally per category, counted in the department's working hours (or the policy default) in India time. The response clock stops at the first acknowledgement, reply or question; the resolution clock pauses while the ticket waits for the employee. Due times are recalculated when the priority or department changes. The worker escalates a missed response to level 1 (backup HoD) and a missed resolution to level 2 (administrators), once each.
+- **Closure:** a resolved ticket closes when the employee confirms. Automatic closure after a number of days is off until management sets it on the SLA page. Admins can cancel and reopen tickets.
+- **Restricted categories** (for example payroll): only the receiving department reads the ticket. Other HoDs get "not found"; an admin who is not involved sees the routing data but not the text, messages or files, and can still route it. Restricted tickets stay out of the routing review and corpus.
+- **Every step is an event** with who, when, old and new value and the reason; two people acting at once get "reload and try again" instead of overwriting each other.
 
 ## Master data (admin)
 
@@ -68,8 +78,9 @@ Admins get extra tabs in the app:
 
 - **HR import:** upload the HR export (.xlsx or .csv), map its columns, review the preview, then commit.
 - **Employees:** search, edit contact details, change role, deactivate.
-- **Departments & HoDs:** mark service departments, assign the HoD and backup, view post history.
-- **Categories:** routing keywords and phrases per service department, whether a clear match may be assigned automatically, and a starting priority.
+- **Departments & HoDs:** mark service departments, assign the HoD and backup, set working hours for SLA clocks, view post history.
+- **Categories:** routing keywords and phrases per service department, whether a clear match may be assigned automatically, a starting priority, whether it is restricted, and optional SLA targets.
+- **SLA:** targets per priority, default working hours, automatic closure (off by default) and the reopen window. Changes need a reason and are audited.
 - **Routing:** the routing mode (suggest only, the default, or automatic), thresholds, place words, urgent words and spelling variants; a box to try any text; metrics (share assigned automatically, wrong-owner rate, overrides, agreement with suggestions, time to first assignment); a review sample; and the test corpus with CSV import/export and scoring. Every change publishes a numbered rules version, and each ticket records the version that routed it.
 - **Exceptions:** anything that leaves tickets without an owner.
 - **Voice:** Sarvam status, recordings, audio minutes, estimated cost, failures, detected languages, how much staff corrected transcripts, and the keyterms sent to Sarvam.
@@ -105,6 +116,9 @@ Main admin endpoints, all `ADMIN` only:
 - `/api/masters/exceptions`
 - `/api/audit`
 - `/api/voice/usage?days=7|30|90`, `/api/voice/settings` (keyterms), `POST /api/voice/resume`
+- `/api/sla/policy` (GET, and PUT with `{ policy, reason }`)
+
+Ticket work goes through `POST /api/tickets/:id/actions` with `{ action, text?, assigneeId?, priority?, departmentId?, categoryId? }`; the ticket detail lists the `actions` the caller may take now.
 
 For development data without an HR file, use `npm run seed -w server -- seeds/example.json` and set HoDs on the Departments tab.
 
@@ -135,7 +149,7 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 
 ## Staging
 
-`compose.staging.yaml` runs MongoDB, a one-off migration job, the API and Caddy, which provides HTTPS and serves the client. See [docs/operations.md](docs/operations.md) for deployment, backup/restore and secret rotation.
+`compose.staging.yaml` runs MongoDB, a one-off migration job, the API, the worker and Caddy, which provides HTTPS and serves the client. See [docs/operations.md](docs/operations.md) for deployment, backup/restore and secret rotation.
 
 ## Milestone boundaries
 
@@ -143,7 +157,8 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 - There are no WhatsApp notifications yet. Mobile numbers from HR are stored as unverified.
 - HR import does not read old `.xls` files; save them as `.xlsx` first. The column mapping must be confirmed against the real HR export.
 - Account activation and password reset use admin-issued one-time codes; there is no SSO, email or SMS reset yet, and no public self-registration.
-- The receipt shows the department's service hours; SLA-based update times come with Phase 6.
+- SLA targets are placeholders until each service department agrees real ones. Public holidays are not modelled in working hours.
+- Escalation is recorded on the ticket and shown in the queue; nobody is messaged until the Phase 7 notifications.
 - Voice needs HTTPS (or localhost). Recordings longer than 30 seconds would need Sarvam's Batch API, which is not used.
 - Voice audio is passed to Sarvam for transcription and is not stored by this application. Sarvam's documentation does not state how long it keeps audio; confirm with the vendor before the pilot. Staff can edit the transcript before submitting. Avoid patient identifiers in tickets.
-- Not yet done: SSO, report pages, the notification worker. Tamil, English and mixed recognition, `codemix` and keyterms still need the staff test set run and reviewed.
+- Not yet done: SSO, report pages, notifications. Tamil, English and mixed recognition, `codemix` and keyterms still need the staff test set run and reviewed.

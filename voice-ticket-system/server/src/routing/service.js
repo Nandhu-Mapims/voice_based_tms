@@ -41,6 +41,7 @@ async function liveCategories() {
         keywords: c.keywords ?? [],
         autoRoute: c.autoRoute !== false,
         priority: c.priority ?? 'NORMAL',
+        restricted: Boolean(c.restricted),
         department: {
           id: String(c.department._id),
           code: c.department.code,
@@ -65,6 +66,7 @@ function canonical(value) {
 // What a version captures. Owners are not part of it: they change with HoD assignments, which
 // have their own history.
 const snapshotOf = (categories) =>
+  // Restriction decides who reads a ticket, not where it goes, so it is not part of the version.
   categories.map(({ id, code, name, keywords, autoRoute, priority, department }) => ({
     id,
     code,
@@ -159,6 +161,12 @@ export async function routeTicket(text, { serviceStopped, classifier, logger, no
     status: assign ? 'ASSIGNED' : 'TRIAGE',
     priority: result.priority,
     firstAssignedAt: assign ? now : undefined,
+    // A suggested restricted category (e.g. payroll) hides the text from uninvolved admins even
+    // while the ticket waits in triage.
+    restricted: Boolean(
+      result.suggestion?.categoryId &&
+      rules.categories.find((c) => c.id === result.suggestion.categoryId)?.restricted,
+    ),
     routingDetail: {
       rulesetVersion: rules.ruleset.version,
       mode: rules.settings.mode,

@@ -21,6 +21,13 @@ export const Department = model(
       hod: { type: ObjectId, ref: 'Employee' },
       backupHod: { type: ObjectId, ref: 'Employee' },
       serviceHours: { type: String, trim: true, maxlength: 200 },
+      // Working hours for SLA clocks (India time). Unset: the SLA policy's default hours.
+      businessHours: {
+        always: Boolean, // 24×7
+        days: [{ type: Number, min: 0, max: 6 }], // 0 = Sunday
+        start: { type: String, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
+        end: { type: String, match: /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/ },
+      },
       escalationContact: { type: String, trim: true, maxlength: 200 },
       active: { type: Boolean, default: true },
     },
@@ -117,6 +124,11 @@ export const Category = model(
       autoRoute: { type: Boolean, default: true },
       // The starting priority of tickets in this category. It never decides the owner.
       priority: { type: String, enum: PRIORITIES, default: 'NORMAL' },
+      // Restricted (e.g. payroll): only the requester and the receiving department's HoDs and
+      // assignee read these tickets; general admins can route them without seeing the details.
+      restricted: { type: Boolean, default: false },
+      // Overrides the SLA policy's targets (business minutes); see sla/policy.js.
+      sla: { responseMinutes: Number, resolutionMinutes: Number },
       active: { type: Boolean, default: true },
     },
     opts,
@@ -129,17 +141,27 @@ const eventSchema = new Schema(
     by: { type: ObjectId, ref: 'Employee' },
     action: String,
     note: String,
-    // Old and new owner for REASSIGNED events (employee ids; empty `to` means triage).
+    // Old and new value: owner ids for REASSIGNED/ROUTED, statuses, priorities, departments.
     from: String,
     to: String,
+    // Hidden from the requester (delegation, transfers, escalation, priority changes).
+    internal: Boolean,
+    // The event is shown to the requester, but its note (e.g. a routing reason) is not.
+    privateNote: Boolean,
   },
   { _id: false },
 );
 
-export const OPEN_TICKET_STATUSES = ['ASSIGNED', 'IN_PROGRESS', 'RESOLVED'];
+// With a department and not finished. RESOLVED stays open until the requester confirms.
+export const OPEN_TICKET_STATUSES = ['ASSIGNED', 'IN_PROGRESS', 'INFO_REQUESTED', 'RESOLVED'];
+export const CLOSED_TICKET_STATUSES = ['CLOSED', 'CANCELLED'];
+export const TICKET_STATUSES = ['TRIAGE', ...OPEN_TICKET_STATUSES, ...CLOSED_TICKET_STATUSES];
 export const TICKET_STARTED_WHEN = ['JUST_NOW', 'TODAY', 'YESTERDAY', 'EARLIER'];
 export const TICKET_SERVICE_STOPPED = ['YES', 'NO', 'UNSURE'];
-export const MAX_TICKET_ATTACHMENTS = 3;
+export const MAX_TICKET_ATTACHMENTS = 10;
+// Of which the requester may add at most this many.
+export const MAX_REQUESTER_ATTACHMENTS = 3;
+export const MAX_MESSAGE_LENGTH = 2000;
 
 // Files are kept in the GridFS bucket "attachments"; this is the ticket's index of them.
 const attachmentSchema = new Schema(
@@ -150,9 +172,25 @@ const attachmentSchema = new Schema(
     size: Number,
     at: { type: Date, default: Date.now },
     by: { type: ObjectId, ref: 'Employee' },
+    // Added by staff for the department only; the requester does not see it.
+    internal: Boolean,
   },
   { _id: false },
 );
+
+// Conversation on a ticket. REPLY, INFO_REQUEST, INFO and RESOLUTION are public; NOTE is a
+// private work note for the department.
+const messageSchema = new Schema({
+  at: { type: Date, default: Date.now },
+  by: { type: ObjectId, ref: 'Employee', required: true },
+  kind: {
+    type: String,
+    enum: ['REPLY', 'NOTE', 'INFO_REQUEST', 'INFO', 'RESOLUTION'],
+    required: true,
+  },
+  body: { type: String, required: true, maxlength: MAX_MESSAGE_LENGTH },
+  internal: { type: Boolean, default: false },
+});
 
 // How the routing rules saw the ticket when it was submitted, and what people did about it.
 const routingDetailSchema = new Schema(
@@ -218,14 +256,46 @@ const ticketSchema = new Schema(
     routingDetail: routingDetailSchema,
     priority: { type: String, enum: PRIORITIES, default: 'NORMAL' },
     firstAssignedAt: Date,
-    status: {
-      type: String,
-      enum: ['TRIAGE', ...OPEN_TICKET_STATUSES, 'CLOSED'],
-      required: true,
+    status: { type: String, enum: TICKET_STATUSES, required: true },
+    // Copied from the category; see Category.restricted.
+    restricted: { type: Boolean, default: false },
+    // A member of the department's staff the HoD delegated the work to.
+    assignee: { type: ObjectId, ref: 'Employee' },
+    // A pending (or the last) request to hand the ticket to another department.
+    transfer: {
+      status: { type: String, enum: ['PENDING', 'ACCEPTED', 'DECLINED', 'WITHDRAWN'] },
+      fromDepartment: { type: ObjectId, ref: 'Department' },
+      toDepartment: { type: ObjectId, ref: 'Department' },
+      reason: String,
+      requestedBy: { type: ObjectId, ref: 'Employee' },
+      requestedAt: Date,
+      decidedBy: { type: ObjectId, ref: 'Employee' },
+      decidedAt: Date,
+      decisionNote: String,
     },
+    // SLA clocks in business minutes of the department's hours; see sla/clock.js.
+    sla: {
+      startedAt: Date,
+      responseMinutes: Number,
+      resolutionMinutes: Number,
+      responseDueAt: Date,
+      resolutionDueAt: Date,
+      firstResponseAt: Date,
+      pausedAt: Date, // set while waiting for the requester (information or confirmation)
+      pausedMinutes: { type: Number, default: 0 },
+      escalationLevel: { type: Number, default: 0 }, // 1: backup HoD, 2: admins
+      escalatedAt: Date,
+    },
+    resolution: { summary: String, by: { type: ObjectId, ref: 'Employee' }, at: Date },
+    resolvedAt: Date,
+    closedAt: Date,
+    reopenCount: { type: Number, default: 0 },
+    messages: [messageSchema],
     events: [eventSchema],
   },
-  opts,
+  // Two people acting on the same ticket at once: the second save fails instead of silently
+  // overwriting the first (answered with 409, reload and try again).
+  { ...opts, optimisticConcurrency: true },
 );
 // Queue and list queries: requester's own tickets, HoD queue, department queue, triage/status views.
 ticketSchema.index({ requester: 1, createdAt: -1 });
@@ -233,6 +303,13 @@ ticketSchema.index({ hod: 1, status: 1, createdAt: -1 });
 ticketSchema.index({ department: 1, status: 1, createdAt: -1 });
 ticketSchema.index({ status: 1, createdAt: -1 });
 ticketSchema.index({ createdAt: -1 });
+// Work queue: delegated work, incoming transfers and the SLA sweep.
+ticketSchema.index({ assignee: 1, status: 1 });
+ticketSchema.index(
+  { 'transfer.toDepartment': 1 },
+  { partialFilterExpression: { 'transfer.status': 'PENDING' } },
+);
+ticketSchema.index({ status: 1, 'sla.resolutionDueAt': 1 });
 ticketSchema.index(
   { requester: 1, clientRequestId: 1 },
   { unique: true, partialFilterExpression: { clientRequestId: { $type: 'string' } } },
@@ -373,7 +450,14 @@ export const RoutingRuleset = model(
   ),
 );
 
-export const ROUTING_EXAMPLE_SOURCES = ['TRIAGE', 'OVERRIDE', 'REVIEW', 'IMPORT', 'MANUAL'];
+export const ROUTING_EXAMPLE_SOURCES = [
+  'TRIAGE',
+  'OVERRIDE',
+  'TRANSFER',
+  'REVIEW',
+  'IMPORT',
+  'MANUAL',
+];
 
 // The test corpus: issue texts with the department that should receive them. Triage decisions,
 // overrides and reviews add to it, so rule changes can be measured before they go live.

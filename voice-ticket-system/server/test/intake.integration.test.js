@@ -270,11 +270,10 @@ test(
 test('ticket lists and details are limited to the people involved', { skip }, async () => {
   const mine = await api.call('GET', '/tickets?scope=mine', { token: tokens.anitha });
   assert.equal(mine.data.length, 2);
-  assert.equal(
-    (await api.call('GET', '/tickets?scope=queue', { token: tokens.anitha })).status,
-    403,
-  );
-  const queue = await api.call('GET', '/tickets?scope=queue&status=open', { token: tokens.hod });
+  // Anyone may hold delegated work, so the queue answers everyone, with only their own work.
+  const empty = await api.call('GET', '/tickets?scope=queue', { token: tokens.anitha });
+  assert.deepEqual(empty.data, []);
+  const queue = await api.call('GET', '/tickets?scope=queue&view=open', { token: tokens.hod });
   assert.deepEqual(
     queue.data.map((t) => t._id),
     [ids.ticket],
@@ -288,12 +287,14 @@ test('ticket lists and details are limited to the people involved', { skip }, as
   assert.equal((await api.call('GET', '/tickets/not-an-id', { token: tokens.other })).status, 404);
 
   const asHod = (await api.call('GET', path, { token: tokens.hod })).data;
-  assert.deepEqual(asHod.staffActions, ['IN_PROGRESS']);
-  assert.equal(asHod.canClose, false);
-  assert.deepEqual((await api.call('GET', path, { token: tokens.anitha })).data.staffActions, []);
-  const blocked = await api.call('PATCH', `${path}/status`, {
+  assert.ok(asHod.actions.includes('START'));
+  assert.ok(!asHod.actions.includes('CONFIRM'));
+  const asRequester = (await api.call('GET', path, { token: tokens.anitha })).data;
+  assert.ok(!asRequester.actions.includes('START'));
+  assert.equal(asRequester.priority, undefined, 'priority is for the department');
+  const blocked = await api.call('POST', `${path}/actions`, {
     token: tokens.other,
-    body: { status: 'IN_PROGRESS' },
+    body: { action: 'START' },
   });
   assert.equal(blocked.status, 404);
 });
@@ -302,20 +303,24 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
-const fileForm = (bytes, name, type) => {
+const fileForm = (bytes, name, type, internal) => {
   const form = new FormData();
+  if (internal) form.append('internal', 'true');
   form.append('file', new Blob([bytes], { type }), name);
   return form;
 };
 
 test('the requester attaches photos that only the people involved can open', { skip }, async () => {
   const path = `/tickets/${ids.ticket}/attachments`;
-  const upload = (token, bytes, name, type = 'image/png') =>
-    api.call('POST', path, { token, form: fileForm(bytes, name, type) });
+  const upload = (token, bytes, name, type = 'image/png', internal = false) =>
+    api.call('POST', path, { token, form: fileForm(bytes, name, type, internal) });
 
   const svg = await upload(tokens.anitha, '<svg xmlns="http://www.w3.org/2000/svg"/>', 'x.png');
   assert.equal(svg.status, 400, 'a fake PNG is refused');
-  assert.equal((await upload(tokens.hod, PNG, 'hod.png')).status, 403);
+  // The department may add its own files, here one the requester does not see.
+  const internal = await upload(tokens.hod, PNG, 'hod.png', 'image/png', true);
+  assert.equal(internal.status, 201);
+  assert.equal(internal.data.internal, true);
   assert.equal((await upload(tokens.other, PNG, 'other.png')).status, 404);
 
   const added = await upload(
@@ -340,21 +345,27 @@ test('the requester attaches photos that only the people involved can open', { s
   assert.equal((await upload(tokens.anitha, PNG, 'three.png')).status, 201);
   assert.equal((await upload(tokens.anitha, PNG, 'four.png')).status, 409);
   const detail = (await api.call('GET', `/tickets/${ids.ticket}`, { token: tokens.anitha })).data;
-  assert.equal(detail.attachments.length, 3);
+  assert.equal(detail.attachments.length, 3, 'the internal file is hidden from the requester');
   assert.equal(detail.canAttach, false);
+  const hodView = (await api.call('GET', `/tickets/${ids.ticket}`, { token: tokens.hod })).data;
+  assert.equal(hodView.attachments.length, 4);
+  const hidden = `${path}/${internal.data.fileId}`;
+  assert.equal((await api.call('GET', hidden, { token: tokens.anitha })).status, 404);
   assert.equal(detail.events.filter((e) => e.action === 'ATTACHMENT_ADDED').length, 3);
 });
 
 test('the requester confirms closure once the HoD resolves the ticket', { skip }, async () => {
-  const path = `/tickets/${ids.ticket}/status`;
-  const move = (token, status) => api.call('PATCH', path, { token, body: { status } });
-  assert.equal((await move(tokens.anitha, 'IN_PROGRESS')).status, 403);
-  assert.equal((await move(tokens.hod, 'IN_PROGRESS')).status, 200);
-  const resolved = await move(tokens.hod, 'RESOLVED');
+  const path = `/tickets/${ids.ticket}/actions`;
+  const act = (token, action, text) => api.call('POST', path, { token, body: { action, text } });
+  assert.equal((await act(tokens.anitha, 'START')).status, 403);
+  assert.equal((await act(tokens.hod, 'START')).status, 200);
+  assert.equal((await act(tokens.hod, 'RESOLVE')).status, 400, 'a summary is required');
+  const resolved = await act(tokens.hod, 'RESOLVE', 'Cleared the paper jam');
   assert.equal(resolved.data.status, 'RESOLVED');
   const view = (await api.call('GET', `/tickets/${ids.ticket}`, { token: tokens.anitha })).data;
-  assert.equal(view.canClose, true);
-  const closed = await move(tokens.anitha, 'CLOSED');
+  assert.ok(view.actions.includes('CONFIRM'));
+  assert.equal(view.resolution.summary, 'Cleared the paper jam');
+  const closed = await act(tokens.anitha, 'CONFIRM');
   assert.equal(closed.data.status, 'CLOSED');
   assert.deepEqual(closed.data.events.map((e) => e.action).slice(-3), [
     'IN_PROGRESS',

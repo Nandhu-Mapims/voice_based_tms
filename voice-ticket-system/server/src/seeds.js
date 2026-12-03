@@ -24,6 +24,8 @@ export function validateSeed(data) {
       throw new Error(`${label}.autoRoute must be true or false`);
     if (item.priority !== undefined && !PRIORITIES.includes(item.priority))
       throw new Error(`${label}.priority must be one of ${PRIORITIES.join(', ')}`);
+    if (item.restricted !== undefined && typeof item.restricted !== 'boolean')
+      throw new Error(`${label}.restricted must be true or false`);
     return {
       code: requireText(item.code, `${label}.code`).toUpperCase(),
       name: requireText(item.name, `${label}.name`),
@@ -31,6 +33,8 @@ export function validateSeed(data) {
       keywords: item.keywords.map((k) => k.trim()).filter(Boolean),
       autoRoute: item.autoRoute ?? true,
       priority: item.priority ?? 'NORMAL',
+      // Left alone when the file does not say, so a re-seed never lifts a restriction an admin set.
+      restricted: item.restricted,
       active: item.active ?? true,
     };
   });
@@ -73,13 +77,30 @@ export async function applySeed(data) {
   }
 
   // The routing ruleset picks up these changes as a new version when it is next used.
-  for (const { code, name, department, keywords, autoRoute, priority, active } of categories) {
+  for (const {
+    code,
+    name,
+    department,
+    keywords,
+    autoRoute,
+    priority,
+    restricted,
+    active,
+  } of categories) {
     const owner = await Department.findOne({ code: department }).select('_id');
     if (!owner) throw new Error(`Category ${code} names unknown department ${department}`);
     await upsertByCode(
       Category,
       code,
-      { name, keywords, autoRoute, priority, active, department: owner._id },
+      {
+        name,
+        keywords,
+        autoRoute,
+        priority,
+        active,
+        department: owner._id,
+        ...(restricted === undefined ? {} : { restricted }),
+      },
       summary.categories,
     );
   }

@@ -22,6 +22,7 @@ import { hashPassword, isAcceptablePassword, MIN_PASSWORD_LENGTH } from '../pass
 import { PRIORITIES } from '../routing/engine.js';
 import { DEPARTMENT_OWNER_POPULATE } from '../routing/owner.js';
 import { currentRules } from '../routing/service.js';
+import { cleanCategorySla, cleanHours } from '../sla/policy.js';
 
 const PAGE_SIZE = 50;
 const EMPLOYEE_FIELDS =
@@ -385,6 +386,9 @@ export function masterRoutes({ config, requireAuth }) {
         receivesTickets: flag(req.body.receivesTickets, 'receivesTickets') ?? false,
         serviceHours: text(req.body.serviceHours, 200),
         escalationContact: text(req.body.escalationContact, 200),
+        businessHours: req.body.businessHours
+          ? cleanHours(req.body.businessHours, 'Service hours')
+          : undefined,
       });
       await recordAudit({
         actor: req.employee._id,
@@ -412,6 +416,11 @@ export function masterRoutes({ config, requireAuth }) {
         if (value !== undefined) updates[key] = value;
       }
       if (updates.name === '') throw new HttpError(400, 'Name is required');
+      // null: use the SLA policy's default hours.
+      if (req.body.businessHours !== undefined)
+        updates.businessHours = cleanHours(req.body.businessHours, 'Service hours') ?? {
+          days: [],
+        };
       for (const key of ['active', 'receivesTickets']) {
         const value = flag(req.body[key], key);
         if (value !== undefined) updates[key] = value;
@@ -504,6 +513,8 @@ export function masterRoutes({ config, requireAuth }) {
         department: department._id,
         autoRoute: flag(req.body.autoRoute, 'autoRoute') ?? true,
         priority: priorityOf(req.body.priority) ?? 'NORMAL',
+        restricted: flag(req.body.restricted, 'restricted') ?? false,
+        sla: req.body.sla ? (cleanCategorySla(req.body.sla) ?? undefined) : undefined,
       });
       await recordAudit({
         actor: req.employee._id,
@@ -517,6 +528,8 @@ export function masterRoutes({ config, requireAuth }) {
           'department',
           'autoRoute',
           'priority',
+          'restricted',
+          'sla',
         ]),
       });
       await publishRules(req.employee._id, category, 'created');
@@ -545,6 +558,14 @@ export function masterRoutes({ config, requireAuth }) {
       if (autoRoute !== undefined) updates.autoRoute = autoRoute;
       const priority = priorityOf(req.body.priority);
       if (priority !== undefined) updates.priority = priority;
+      const restricted = flag(req.body.restricted, 'restricted');
+      if (restricted !== undefined) updates.restricted = restricted;
+      // null: the SLA policy's targets for the ticket's priority apply.
+      if (req.body.sla !== undefined)
+        updates.sla = cleanCategorySla(req.body.sla) ?? {
+          responseMinutes: undefined,
+          resolutionMinutes: undefined,
+        };
       if (updates.active === true && !updates.department)
         await requireReceivingDepartment(category.department);
 

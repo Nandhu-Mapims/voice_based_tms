@@ -34,7 +34,10 @@ async function moveOpenTickets({ departmentId, fromEmployeeId, actor, reason }) 
   });
   for (const ticket of tickets) {
     ticket.hod = owner ?? undefined;
-    if (!owner) ticket.status = 'TRIAGE';
+    if (!owner) {
+      ticket.status = 'TRIAGE';
+      ticket.assignee = undefined;
+    }
     ticket.events.push({
       by: actor,
       action: 'REASSIGNED',
@@ -189,6 +192,23 @@ export async function deactivateEmployee({ employeeId, actor, reason, importRun 
       actor,
       reason: `Employee deactivated: ${reason}`,
     });
+  }
+
+  // Work delegated to them goes back to the ticket's owner.
+  const delegated = await Ticket.find({
+    assignee: employee._id,
+    status: { $in: OPEN_TICKET_STATUSES },
+  });
+  for (const ticket of delegated) {
+    ticket.assignee = undefined;
+    ticket.events.push({
+      by: actor,
+      action: 'ASSIGNEE_CHANGED',
+      from: String(employee._id),
+      note: `Delegation removed: employee deactivated (${reason})`,
+      internal: true,
+    });
+    await ticket.save();
   }
   return { ticketsMoved };
 }
