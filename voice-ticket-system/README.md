@@ -14,9 +14,10 @@ An npm workspace with one lockfile:
 | --------- | ------------------------------------------------------------------------------------- |
 | `server/` | Express API, migrations, seed files, admin scripts                                    |
 | `client/` | React app (Vite)                                                                      |
-| `worker/` | Background process: SLA escalation and approved auto-close; notifications in Phase 7  |
+| `worker/` | Background process: alerts and WhatsApp, SLA jobs, retention, queue heartbeat         |
 | `shared/` | Configuration loading/validation and the structured logger, used by server and worker |
-| `deploy/` | Caddy reverse-proxy config and the MongoDB first-start script                         |
+| `deploy/` | Caddy config, the MongoDB first-start script, backup and restore-test scripts         |
+| `docs/`   | Operations runbook, security review, deployment checklist, Phase 9 evidence           |
 
 ## Local development
 
@@ -56,7 +57,9 @@ npm run dev:client                # http://localhost:5173 (proxies /api to the s
 ## Employee screens
 
 - **Sign-in:** employee ID and password. Imported employees have no password: an admin gives them a one-time code (Employees page, or **Activation codes** for a printed batch per department), and they choose a password under “Set a password with a code”. A forgotten password works the same way.
-- **Locking:** `LOGIN_LOCKOUT_THRESHOLD` wrong passwords in a row lock the account for `LOGIN_LOCKOUT_MINUTES`; an admin can unlock it sooner. Sessions last 8 hours.
+- **Locking:** `LOGIN_LOCKOUT_THRESHOLD` wrong passwords or codes in a row lock the account for `LOGIN_LOCKOUT_MINUTES`; an admin can unlock it sooner. Sessions last `SESSION_HOURS` (8).
+- **Two-step sign-in:** a 6-digit code from an authenticator app after the password. Admins must use it (`ADMIN_MFA_REQUIRED`, on by default in production) and see only the setup page until it is on; anyone else may turn it on under My account. Another admin resets it for a lost phone.
+- **Patient details:** the form warns while typing when the text looks like a patient name or record number (UHID, IP/OP number), and the ticket carries a warning for staff.
 - **Report an issue:** record up to 28 seconds (Tamil, English, mixed, or detect automatically) or type. The transcript is editable, and the employee is asked to check names, room numbers and technical words. Guided questions (what, where, when, is the service stopped), an optional photo or PDF, a likely-department hint, and a draft kept on the device until it is sent or the employee signs out.
 - **Duplicate taps** return the same ticket: each draft carries a request ID that the server deduplicates.
 - **Receipt, My tickets, ticket detail** with the department's updates and history. The employee answers questions from the department, adds information, confirms the fix or reopens the ticket with a reason (also within the reopen window after closing), and can cancel an unfinished ticket.
@@ -94,14 +97,14 @@ npm run dev:client                # http://localhost:5173 (proxies /api to the s
 Admins get extra tabs in the app:
 
 - **HR import:** upload the HR export (.xlsx or .csv), map its columns, review the preview, then commit.
-- **Employees:** search, edit contact details, change role, deactivate.
+- **Employees:** search, edit contact details, change role, deactivate, issue codes, unlock, reset two-step sign-in.
 - **Departments & HoDs:** mark service departments, assign the HoD and backup, set working hours for SLA clocks, view post history.
 - **Categories:** routing keywords and phrases per service department, whether a clear match may be assigned automatically, a starting priority, whether it is restricted, and optional SLA targets.
 - **SLA:** targets per priority, default working hours, automatic closure (off by default) and the reopen window. Changes need a reason and are audited.
 - **Routing:** the routing mode (suggest only, the default, or automatic), thresholds, place words, urgent words and spelling variants; a box to try any text; metrics (share assigned automatically, wrong-owner rate, overrides, agreement with suggestions, time to first assignment); a review sample; and the test corpus with CSV import/export and scoring. Every change publishes a numbered rules version, and each ticket records the version that routed it.
 - **Exceptions:** anything that leaves tickets without an owner: departments without an active HoD or backup, categories without an owner or pointing at an inactive department, inactive HoDs still named, employees without numbers, a stale HR import and rows the last HR file could not use (including duplicate employee IDs).
 - **Audit:** every master-data, settings and export event with who, when, the changes and the reason, filtered by date, action and record type; CSV or Excel export (audited, with mobile numbers and emails masked).
-- **Settings:** retention for transcription records (default 365 days) and alert/delivery records (default 180 days), which the worker applies hourly; and the version history of the routing settings, SLA policy, notification settings, voice keyterms and retention, each version with its editor, reason and value.
+- **Settings:** system status (worker heartbeat, alert outbox, WhatsApp queue, and which security features are on); retention for transcription records (default 365 days) and alert/delivery records (default 180 days), which the worker applies hourly; and the version history of the routing settings, SLA policy, notification settings, voice keyterms and retention, each version with its editor, reason and value.
 - **Notifications:** besides WhatsApp templates, the escalation contacts who hear about missed resolution targets (all admins when none are named).
 - **Voice:** Sarvam status, recordings, audio minutes, estimated cost, failures, detected languages, how much staff corrected transcripts, and the keyterms sent to Sarvam.
 
@@ -169,7 +172,14 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 
 ## Staging
 
-`compose.staging.yaml` runs MongoDB, a one-off migration job, the API, the worker and Caddy, which provides HTTPS and serves the client. See [docs/operations.md](docs/operations.md) for deployment, backup/restore and secret rotation.
+`compose.staging.yaml` runs MongoDB, a one-off migration job, the API, the worker and Caddy, which provides HTTPS and serves the client. Containers have CPU, memory and process limits, and the API and worker run read-only and without capabilities. A `scan` profile adds ClamAV for attachments.
+
+- [docs/operations.md](docs/operations.md): deployment, encrypted backups and restore tests, two-step resets, stuck queues, redaction and secret rotation
+- [docs/deployment-checklist.md](docs/deployment-checklist.md): the go-live checklist
+- [docs/security.md](docs/security.md): threat review, CSRF design, retention and the open privacy decisions
+- [docs/phase9-evidence.md](docs/phase9-evidence.md): access test report, backup and restore, load test, stuck-queue drill
+
+Server scripts (all audited where they change data): `ops-status` (queue health, exit 2 when stuck), `reset-mfa`, `redact-ticket`, `set-password`, and `load-test` (a throwaway database only).
 
 ## Milestone boundaries
 
@@ -180,5 +190,5 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 - SLA targets are placeholders until each service department agrees real ones. Public holidays are not modelled in working hours.
 - Escalations and SLA warnings are alerted in the app (and on WhatsApp when templates exist). The WhatsApp pause after a refused token is held in memory by the single worker.
 - Voice needs HTTPS (or localhost). Recordings longer than 30 seconds would need Sarvam's Batch API, which is not used.
-- Voice audio is passed to Sarvam for transcription and is not stored by this application. Sarvam's documentation does not state how long it keeps audio; confirm with the vendor before the pilot. Staff can edit the transcript before submitting. Avoid patient identifiers in tickets.
-- Not yet done: SSO. Ticket, attachment and audit retention are kept indefinitely until the Phase 9 privacy decisions. Tamil, English and mixed recognition, `codemix` and keyterms still need the staff test set run and reviewed.
+- Voice audio is passed to Sarvam for transcription and is not stored by this application. Sarvam's documentation does not state how long it keeps audio; confirm with the vendor before the pilot. Staff can edit the transcript before submitting.
+- Not yet done: SSO. Tickets, attachments and the audit log are kept indefinitely until the retention periods proposed in docs/security.md are approved; other open decisions are listed there. Tamil, English and mixed recognition, `codemix` and keyterms still need the staff test set run and reviewed.

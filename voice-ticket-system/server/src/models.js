@@ -64,6 +64,14 @@ export const Employee = model(
       // Consecutive wrong passwords, and the lock they triggered (see LOGIN_LOCKOUT_*).
       failedLogins: { type: Number, default: 0 },
       lockedUntil: Date,
+      // Two-step sign-in with an authenticator app (required for admins in production). The
+      // secrets never leave the server after setup; lastStep blocks reuse of a code.
+      mfa: {
+        secret: { type: String, select: false },
+        pendingSecret: { type: String, select: false },
+        enabledAt: Date,
+        lastStep: Number,
+      },
       // Local to this application; HR imports never change it.
       role: { type: String, enum: ['EMPLOYEE', 'HOD', 'ADMIN'], default: 'EMPLOYEE' },
       active: { type: Boolean, default: true },
@@ -247,6 +255,8 @@ const ticketSchema = new Schema(
     // Answers to the guided prompts on the intake form; all optional.
     startedWhen: { type: String, enum: TICKET_STARTED_WHEN },
     serviceStopped: { type: String, enum: TICKET_SERVICE_STOPPED },
+    // The text looked like it held a patient identifier (privacy.js); staff see a warning.
+    privacyFlags: { type: [String], default: undefined },
     // VOICE when the description started as a transcript the employee then reviewed.
     source: { type: String, enum: ['VOICE', 'TEXT'], default: 'TEXT' },
     // The recordings used for this ticket (their logs, never audio or transcript text), the

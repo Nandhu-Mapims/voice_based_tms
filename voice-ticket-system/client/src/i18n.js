@@ -139,6 +139,7 @@ const en = {
   event_RESOLVED: 'Marked resolved',
   event_CLOSED: 'Closed',
   event_ATTACHMENT_ADDED: 'File added',
+  event_REDACTED: 'Details removed by the administrator',
   event_ASSIGNEE_CHANGED: 'Delegated',
   event_INFO_REQUESTED: 'Information requested',
   event_INFO_PROVIDED: 'Information added',
@@ -172,6 +173,34 @@ const en = {
 
   accountTitle: 'My account',
   changePassword: 'Change password',
+  privacyWarning:
+    'This looks like it includes a patient name or record number (UHID, IP/OP number). Please remove it: describe the problem with the equipment or service only.',
+  privacyTicketNote:
+    'This ticket may contain a patient identifier. Do not copy it into messages, exports or other systems.',
+  mfaTitle: 'Two-step sign-in',
+  mfaIntro:
+    'After your password you also type a 6-digit code from an authenticator app on your phone, such as Google Authenticator or Microsoft Authenticator. Someone who learns your password still cannot sign in.',
+  mfaStatus: 'Status',
+  mfaOn: 'On',
+  mfaOff: 'Off',
+  mfaRequiredNote: 'Admins must keep two-step sign-in on.',
+  mfaStart: 'Set up two-step sign-in',
+  mfaScan:
+    'Open the authenticator app, add an account, and scan this QR code. If you cannot scan, type the key instead. Then type the code the app shows.',
+  mfaQrAlt: 'QR code for the authenticator app',
+  mfaKey: 'Key',
+  mfaCode: '6-digit code from the app',
+  mfaConfirm: 'Turn on',
+  mfaEnabled: 'Two-step sign-in is on. You were signed out everywhere else.',
+  mfaTurnOff: 'Turn off two-step sign-in',
+  mfaDisabled: 'Two-step sign-in is off.',
+  mfaStepTitle: 'Enter the code from your phone',
+  mfaStepIntro: 'Open the authenticator app and type the 6-digit code shown for MAPIMS Helpdesk.',
+  mfaLostPhone: 'Lost or changed your phone? Ask the helpdesk admin to reset two-step sign-in.',
+  mfaSetupNeededTitle: 'Set up two-step sign-in to continue',
+  mfaSetupNeededIntro:
+    'Admin access needs a code from an authenticator app as well as your password. Set it up now; you will need the app every time you sign in.',
+  passwordSaved: 'Your new password is saved.',
   currentPassword: 'Current password',
   passwordChanged: 'Password changed. You were signed out everywhere else.',
 
@@ -353,6 +382,7 @@ const ta = {
   event_RESOLVED: 'தீர்க்கப்பட்டதாகக் குறிக்கப்பட்டது',
   event_CLOSED: 'மூடப்பட்டது',
   event_ATTACHMENT_ADDED: 'கோப்பு சேர்க்கப்பட்டது',
+  event_REDACTED: 'நிர்வாகி விவரங்களை நீக்கினார்',
   event_ASSIGNEE_CHANGED: 'பணி ஒப்படைக்கப்பட்டது',
   event_INFO_REQUESTED: 'தகவல் கேட்கப்பட்டது',
   event_INFO_PROVIDED: 'தகவல் சேர்க்கப்பட்டது',
@@ -386,6 +416,36 @@ const ta = {
 
   accountTitle: 'என் கணக்கு',
   changePassword: 'கடவுச்சொல்லை மாற்று',
+  privacyWarning:
+    'இதில் நோயாளியின் பெயர் அல்லது பதிவு எண் (UHID, IP/OP எண்) இருப்பது போல் தெரிகிறது. அதை நீக்கவும்: கருவி அல்லது சேவையின் பிரச்சினையை மட்டும் விவரிக்கவும்.',
+  privacyTicketNote:
+    'இந்தக் கோரிக்கையில் நோயாளி அடையாளம் இருக்கலாம். அதைச் செய்திகள், ஏற்றுமதிகள் அல்லது பிற அமைப்புகளில் நகலெடுக்க வேண்டாம்.',
+  mfaTitle: 'இரண்டு-படி உள்நுழைவு',
+  mfaIntro:
+    'கடவுச்சொல்லுக்குப் பிறகு, உங்கள் கைபேசியில் உள்ள அங்கீகரிப்புச் செயலியின் (Google Authenticator அல்லது Microsoft Authenticator போன்றவை) 6 இலக்கக் குறியீட்டையும் தட்டச்சு செய்வீர்கள். உங்கள் கடவுச்சொல் வேறொருவருக்குத் தெரிந்தாலும் அவர் உள்நுழைய முடியாது.',
+  mfaStatus: 'நிலை',
+  mfaOn: 'இயக்கத்தில்',
+  mfaOff: 'நிறுத்தத்தில்',
+  mfaRequiredNote: 'நிர்வாகிகள் இரண்டு-படி உள்நுழைவை இயக்கத்தில் வைத்திருக்க வேண்டும்.',
+  mfaStart: 'இரண்டு-படி உள்நுழைவை அமை',
+  mfaScan:
+    'அங்கீகரிப்புச் செயலியைத் திறந்து, ஒரு கணக்கைச் சேர்த்து, இந்த QR குறியீட்டை ஸ்கேன் செய்யவும். ஸ்கேன் செய்ய முடியாவிட்டால், சாவியைத் தட்டச்சு செய்யவும். பிறகு செயலி காட்டும் குறியீட்டைத் தட்டச்சு செய்யவும்.',
+  mfaQrAlt: 'அங்கீகரிப்புச் செயலிக்கான QR குறியீடு',
+  mfaKey: 'சாவி',
+  mfaCode: 'செயலியிலிருந்து 6 இலக்கக் குறியீடு',
+  mfaConfirm: 'இயக்கு',
+  mfaEnabled: 'இரண்டு-படி உள்நுழைவு இயக்கப்பட்டது. மற்ற எல்லா இடங்களிலும் வெளியேற்றப்பட்டீர்கள்.',
+  mfaTurnOff: 'இரண்டு-படி உள்நுழைவை நிறுத்து',
+  mfaDisabled: 'இரண்டு-படி உள்நுழைவு நிறுத்தப்பட்டது.',
+  mfaStepTitle: 'உங்கள் கைபேசியில் உள்ள குறியீட்டை உள்ளிடவும்',
+  mfaStepIntro:
+    'அங்கீகரிப்புச் செயலியைத் திறந்து, MAPIMS Helpdesk-க்குக் காட்டப்படும் 6 இலக்கக் குறியீட்டைத் தட்டச்சு செய்யவும்.',
+  mfaLostPhone:
+    'கைபேசி தொலைந்ததா அல்லது மாறியதா? இரண்டு-படி உள்நுழைவை மீட்டமைக்க உதவி மைய நிர்வாகியிடம் கேளுங்கள்.',
+  mfaSetupNeededTitle: 'தொடர இரண்டு-படி உள்நுழைவை அமைக்கவும்',
+  mfaSetupNeededIntro:
+    'நிர்வாக அணுகலுக்கு கடவுச்சொல்லுடன் அங்கீகரிப்புச் செயலியின் குறியீடும் தேவை. இப்போதே அமைக்கவும்; ஒவ்வொரு முறை உள்நுழையும்போதும் செயலி தேவைப்படும்.',
+  passwordSaved: 'உங்கள் புதிய கடவுச்சொல் சேமிக்கப்பட்டது.',
   currentPassword: 'தற்போதைய கடவுச்சொல்',
   passwordChanged: 'கடவுச்சொல் மாற்றப்பட்டது. மற்ற எல்லா இடங்களிலும் வெளியேற்றப்பட்டீர்கள்.',
 

@@ -1,4 +1,6 @@
-# Operations: staging deployment, backup and restore, secrets
+# Operations: deployment, backup and restore, secrets, monitoring
+
+The deployment checklist is [deployment-checklist.md](deployment-checklist.md); the threat review and retention table are in [security.md](security.md).
 
 All commands run from `voice-ticket-system/` on the server, using `compose.staging.yaml`. To keep them short, define a shell alias first:
 
@@ -21,6 +23,8 @@ alias dc='docker compose -f compose.staging.yaml'
    dc run --rm --no-deps -e BOOTSTRAP_ADMIN_ID -e BOOTSTRAP_ADMIN_PASSWORD server node src/bootstrap-admin.js
    ```
 
+   At the first sign-in the admin is asked to set up two-step sign-in (see below) before anything else.
+
 6. Apply reviewed master data, if any. Place the file in `server/seeds/` before building, then:
 
    ```sh
@@ -31,7 +35,9 @@ alias dc='docker compose -f compose.staging.yaml'
 
 - **Ports:** only Caddy publishes ports (`HTTP_PORT`, `HTTPS_PORT`). MongoDB is on an internal network with no route to the host or the internet. `/health/live` and `/health/ready` are not routed by Caddy; the container health checks use them.
 - **Redirect:** if `HTTPS_PORT` is not 443, Caddy's HTTP→HTTPS redirect still points to 443. Open the HTTPS port directly, or put the stack behind the server's existing reverse proxy.
-- **Log rotation:** logs are JSON on stdout (`dc logs -f server`). Configure Docker log rotation on the host (`max-size` and `max-file` in `/etc/docker/daemon.json`).
+- **Log rotation:** logs are JSON on stdout (`dc logs -f server`). Each container keeps at most five 10 MB files (`x-logging` in the compose file).
+- **Resource limits:** every container has CPU, memory and process limits so this stack cannot starve others on a shared VPS. The defaults (MongoDB 1.5 GB with a 0.5 GB cache, API 512 MB, worker 256 MB, web 128 MB) held under the Phase 9 load test. Change them in `.env` (`MONGO_MEMORY`, `MONGO_CACHE_GB`, `MONGO_CPUS`, `SERVER_MEMORY`, `SERVER_CPUS`), keeping the cache well below the MongoDB limit. `docker stats` shows use against the limits.
+- **Hardening:** the API, worker and migrate containers run as a non-root user with a read-only filesystem, no capabilities and `no-new-privileges`.
 
 ## HR employee import
 
@@ -58,47 +64,141 @@ Imported employees have no password until they activate their account.
 
 Every code issued, activation, reset, lock and unlock is recorded in the employee's history.
 
+## Two-step sign-in
+
+- **Admins must use it** while `ADMIN_MFA_REQUIRED` is `true` (the default in production). A new admin, or an employee promoted to admin, sees only the setup page until they scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator or similar) and type a code. Until then the API refuses their admin and ticket requests. Turning it on ends their other sessions.
+- **Other staff** may turn it on from **My account**. HoDs are encouraged to.
+- **Lost or replaced phone:** confirm the person's identity, then open their page in **Employees** and use **Reset two-step sign-in** with a reason. Their sessions end, and they set it up again at the next sign-in. Admins cannot reset their own. If the only admin has lost their phone:
+
+  ```sh
+  dc run --rm --no-deps -e RESET_MFA_EMPLOYEE_ID -e RESET_MFA_REASON server node src/reset-mfa.js
+  ```
+
+- **Wrong codes** count towards the same lockout as wrong passwords. A forgotten password reset with a code still asks for the authenticator code.
+- **Phone clocks:** codes are accepted 30 seconds either side. If someone's codes are always refused, their phone's clock is wrong (turn on automatic time).
+- **Session length** is `SESSION_HOURS` (8 by default, 12 at most).
+
 ## Backup
 
-The dump runs inside the MongoDB container as root, using the credentials the container already holds, so no password appears on the host command line. It streams a compressed archive to the host:
+`deploy/scripts/backup.sh` dumps the application database inside the MongoDB container (the password never appears on a command line), encrypts the stream with GnuPG (AES-256 with an integrity check) and writes:
+
+- `vts-<UTC time>.archive.gz.gpg`: the backup
+- `.counts.json`: documents per collection, for the restore test
+- `.sha256`: the checksum
+
+It deletes local backups older than `BACKUP_KEEP_DAYS` (14). The archive includes ticket attachments (GridFS `attachments.files` and `attachments.chunks`). Nothing unencrypted is written to disk.
+
+1. **Passphrase:** create it once, store a copy in the hospital's password vault (no backup can be restored without it), and keep the file readable by root only:
+
+   ```sh
+   sudo install -d -m 700 /etc/vts && openssl rand -base64 32 | sudo tee /etc/vts/backup.pass > /dev/null && sudo chmod 400 /etc/vts/backup.pass
+   ```
+
+2. **Schedule:** nightly at 01:15 server time, as root (crontab `sudo crontab -e`):
+
+   ```cron
+   15 1 * * * cd /opt/voice-ticket-system && BACKUP_DIR=/var/backups/vts BACKUP_PASSPHRASE_FILE=/etc/vts/backup.pass bash deploy/scripts/backup.sh >> /var/log/vts-backup.log 2>&1
+   ```
+
+   Run it by hand once and check the log line `backup ok`. Also run it before each deployment and before large HR imports.
+
+3. **Off-site:** copy `/var/backups/vts` to the hospital's backup store after the nightly run (for example `rsync` or `rclone` from cron at 02:00). The files are already encrypted. Keep them as the hospital's backup policy says (see the decisions in security.md).
+4. **Also back up** the `caddy_data` volume (certificates and Caddy's internal CA) when certificates are issued.
+5. **Watch** `/var/log/vts-backup.log`: a night without `backup ok` needs attention.
+
+## Restore test (isolated)
+
+Run monthly, after changing the backup setup, and before go-live. Keep the printed report as evidence.
 
 ```sh
-mkdir -p backups
-dc exec -T mongo sh -c 'mongodump --quiet --archive --gzip --db "$MONGO_APP_DB" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' \
-  > "backups/voice_tickets-$(date +%Y%m%d-%H%M).archive.gz"
+BACKUP_PASSPHRASE_FILE=/etc/vts/backup.pass bash deploy/scripts/restore-test.sh /var/backups/vts/vts-<time>.archive.gz.gpg | tee restore-test-$(date +%F).txt
 ```
 
-Copy backups off the server, keep them encrypted with restricted access, and follow the retention period agreed under Phase 9 of the plan. Scheduling, for example with cron, is set up with IT during Phase 9. The archive includes ticket attachments (GridFS collections `attachments.files` and `attachments.chunks`). Also back up the `caddy_data` volume, which holds certificates and Caddy's internal CA.
+The script checks the checksum and decrypts the backup into a throwaway `mongo:8.0` container that has no network at all, so it cannot reach the live stack or the internet. It then compares documents per collection with the counts taken at backup time, lists the indexes, shows the latest migration, and removes the container. `RESULT: PASSED` and exit code 0 mean the backup is usable. A wrong passphrase or a modified file stops at decryption.
 
-## Restore test (into an isolated stack)
+## Restoring over the live database
 
-Prove each backup can be restored without touching the live stack. Use a separate project name and its own `.env`, for example a copy with different passwords:
+Only after a failed release or data loss, with the decision recorded.
 
-```sh
-docker compose -p vts-restore-test --env-file restore-test.env -f compose.staging.yaml up -d mongo
-docker compose -p vts-restore-test --env-file restore-test.env -f compose.staging.yaml exec -T mongo \
-  sh -c 'mongorestore --quiet --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' \
-  < backups/<file>.archive.gz
-docker compose -p vts-restore-test --env-file restore-test.env -f compose.staging.yaml exec -T mongo \
-  sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin "$MONGO_APP_DB" --eval "db.getCollectionNames().forEach(c => print(c, db[c].countDocuments()))"'
-docker compose -p vts-restore-test --env-file restore-test.env -f compose.staging.yaml down -v
-```
+1. Run the restore test on the chosen backup first.
+2. Take a fresh backup of the current state (it may be needed for comparison).
+3. Decrypt to a file **before** touching the live database; GnuPG reports a modified file only at the end of the stream:
 
-Compare the counts with the live database, and record the date and result.
+   ```sh
+   gpg --batch --pinentry-mode loopback --passphrase-file /etc/vts/backup.pass --decrypt -o /root/restore.archive.gz <backup>.archive.gz.gpg && echo decrypted
+   ```
 
-To restore over the live database, stop the API first (`dc stop server web`). Then run the same `mongorestore` through `dc exec`, followed by `dc up -d`. Restore is also the only way to roll back a migration.
+4. Stop the application: `dc stop web server worker`.
+5. Restore, replacing the current collections:
+
+   ```sh
+   dc exec -T mongo sh -c 'mongorestore --quiet --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < /root/restore.archive.gz
+   ```
+
+6. Start everything with `dc up -d`, sign in, open a recent ticket and its photo, then delete `/root/restore.archive.gz` (`shred -u`).
+
+Restore is also the only way to roll back a migration.
 
 ## Rotating secrets
 
 | Secret                               | How                                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `JWT_SECRET`                         | Change it in `.env`, then `dc up -d server`. Everyone is signed out.                                                                                                                                                                                                                                                              |
+| `JWT_SECRET` (session signing key)   | Change it in `.env`, then `dc up -d server`. Everyone is signed out. Rotate yearly, and at once if it may have leaked or a server admin leaves.                                                                                                                                                                                   |
 | `MONGO_APP_PASSWORD`                 | The init script only runs on an empty volume, so change it in MongoDB first: `dc exec mongo sh -c 'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin'`, then `db.getSiblingDB("voice_tickets").changeUserPassword("vts_app", "<new>")`. Then update `.env` and `dc up -d`. |
 | `MONGO_ROOT_PASSWORD`                | Same, with `db.getSiblingDB("admin").changeUserPassword("<root user>", "<new>")`. Then update `.env` and `dc up -d mongo`.                                                                                                                                                                                                        |
 | `SARVAM_API_KEY`                     | Change it in `.env`, then `dc up -d server`.                                                                                                                                                                                                                                                                                      |
 | `WATI_API_TOKEN`                     | Generate a new token in WATI (API Docs), change it in `.env`, then `dc up -d server worker`.                                                                                                                                                                                                                                      |
 | `WATI_WEBHOOK_TOKEN`                 | Change it in `.env`, `dc up -d server`, then update the webhook URL in WATI at once: reports sent to the old URL are refused (404).                                                                                                                                                                                               |
+| Backup passphrase                    | Create a new passphrase file and point the cron job at it. New backups use it; keep the old passphrase in the vault until the last backup made with it has aged out.                                                                                                                                                              |
+| Someone's authenticator app          | Reset two-step sign-in for that person (Employees page, or `reset-mfa` for the only admin). They set it up again at the next sign-in.                                                                                                                                                                                             |
 | An account password (admin included) | `dc run --rm --no-deps -e SET_PASSWORD_EMPLOYEE_ID -e SET_PASSWORD server node src/set-password.js`. That account's existing sessions end.                                                                                                                                                                                        |
+
+## Stuck queue
+
+Ticket submission never waits for the background work, so a stopped worker shows up as alerts not arriving, WhatsApp messages not going out and SLA escalations not happening.
+
+**How it is noticed**
+
+- The worker writes a heartbeat every 15 seconds. Every 5 minutes it checks the queues and, if something is wrong, writes a log line with `"alert":"queue"` and the problems: `WORKER_STOPPED`, `OUTBOX_STUCK` (alerts waiting more than 5 minutes), `WHATSAPP_BACKLOG` (messages overdue by more than 15 minutes) or `JOB_FAILING`.
+- A stopped worker cannot log anything, so also look at the admin **Settings** page: the System status panel shows the same checks, including "Worker last seen".
+- On the server, `dc run --rm --no-deps server node src/ops-status.js` prints the status as JSON and exits with code 2 when something needs attention, which makes it usable from cron or a monitoring agent.
+
+**What to do**
+
+1. `dc ps worker`: if it is not running, `dc up -d worker`, then `dc logs --tail=100 worker` for the reason. Restarts are safe because every job can run again.
+2. `JOB_FAILING`: find the job's `"alert":"<job>"` lines in `dc logs worker` (MongoDB unreachable, or a bug). Check `dc ps mongo` and the disk space.
+3. `OUTBOX_STUCK` with the worker running: the dispatch is failing for those tickets; look for `"alert":"notifications"` lines.
+4. `WHATSAPP_BACKLOG`: look for `"alert":"wati"` lines. A refused token pauses sending for 10 minutes (rotate the token); a WATI outage clears itself as messages are retried. Failed messages can be sent again from the Notifications page.
+5. Check again from the Settings page; it should say "All queues are moving" within a minute.
+
+## Virus check for attachments (ClamAV)
+
+Optional and off by default, because clamd needs about 1.5 GB of memory. To switch it on:
+
+1. Set `CLAMAV_HOST=clamav` in `.env`.
+2. Start the stack with the profile: `dc --profile scan up -d`.
+3. Wait for `dc ps clamav` to show healthy; the first signature download takes a few minutes.
+
+While it is on, files are stored only after clamd reports them clean. If clamd is unreachable, uploads are refused with a "try again later" message and an `"alert":"clamav"` log line; tickets themselves keep working. A flagged file is refused, logged with `"alert":"malware"` and audited (`ATTACHMENT_REFUSED`, with the signature name). Find out which computer the file came from and have IT check it. The System status panel shows whether the check is on.
+
+## Patient details in a ticket
+
+Staff are warned while typing when the text looks like a patient name or record number, and such tickets carry a warning for the department. If a ticket must not keep the details (a patient identifier, a clinical photo, or a privacy request):
+
+1. Note the ticket number and what must go: the description, message ids (from the ticket's history) or attachments.
+2. Run on the server, with a reason such as the privacy request reference:
+
+   ```sh
+   dc run --rm --no-deps -e REDACT_TICKET=TKT-... -e REDACT_REASON="..." -e REDACT_DESCRIPTION=true -e REDACT_ATTACHMENTS=all server node src/redact-ticket.js
+   ```
+
+   `REDACT_MESSAGES` takes message ids separated by commas, and `REDACT_ATTACHMENTS` takes file ids or `all`.
+
+3. The text is replaced, the files are deleted, and the ticket shows "Details removed by the administrator" to staff. An audit event `TICKET_REDACTED` records the reason. Backups keep the old version until they age out.
+
+## Load test
+
+`npm run load-test -w server` starts the API against a throwaway database with a stand-in for Sarvam (no credits used). Groups of employees then record and submit at the same moment while MongoDB's queue and connections are sampled; see the script header for the settings. Run it on a test machine, or on the VPS outside working hours against a separate MongoDB container, never against the live database. The script refuses a database name without "load". Phase 9 results are in phase9-evidence.md.
 
 ## Voice input (Sarvam)
 
@@ -106,7 +206,7 @@ To restore over the live database, stop the API first (`dc stop server web`). Th
 - **After fixing:** rotate the key (table below) or add credits in the Sarvam dashboard, then press **Resume voice input now** on the admin Voice page, or wait for the pause to end.
 - **Cost:** the Voice page estimates cost from billed audio minutes at `SARVAM_COST_PER_MINUTE_INR` (₹0.49 pay-as-you-go, 2026-12). Compare it with the Sarvam invoice each month and update the rate if the plan changes.
 - **Test set:** before the pilot and after changing keyterms or the model, run the staff test set (`server/speech-samples/README.md`) and keep the reviewed results with the pilot records. The recordings are personal data: keep them only on the machine that runs the script and delete them after the review.
-- **Retention:** this application never stores audio. Sarvam's own retention of submitted audio must be confirmed with the vendor and recorded with the Phase 9 privacy decisions.
+- **Retention:** this application never stores audio. Sarvam's own retention of submitted audio must be confirmed with the vendor (an open decision in security.md).
 
 ## Routing
 
@@ -140,7 +240,7 @@ To restore over the live database, stop the API first (`dc stop server web`). Th
 
 - **Access:** HoDs see their own departments; admins see all departments except restricted categories of departments they do not head. Grant report access only through HoD posts or the admin role.
 - **Exports** are recorded in the Audit log (`REPORT_EXPORTED`, `AUDIT_EXPORTED`) with the filters and row count. Review them monthly. An exported file leaves the system's access control: store it on the hospital's file server, not on personal devices.
-- **Retention:** set on the admin Settings page (a reason is required and versioned). The worker deletes old transcription records and alert/delivery records hourly and logs the counts. Tickets, attachments and the audit log are not deleted.
+- **Retention:** set on the admin Settings page (a reason is required and versioned). The worker deletes old transcription records and alert/delivery records hourly and logs the counts. Tickets, attachments and the audit log are not deleted yet; the proposed periods are in security.md.
 - **Settings history:** every saved version of the routing settings, SLA policy, notification settings, voice keyterms and retention is on the Settings page. To undo a change, re-enter the earlier values with a reason; nothing is rolled back automatically.
 
 ## Rolling back a release

@@ -2,6 +2,7 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import { issueAccessCode, MAX_BATCH_CODES, unlockAccount } from '../accounts.js';
+import { resetMfa } from '../mfa.js';
 import { diffFields, recordAudit } from '../audit.js';
 import { requireRole } from '../auth.js';
 import { HttpError, wrap } from '../http.js';
@@ -26,7 +27,7 @@ import { cleanCategorySla, cleanHours } from '../sla/policy.js';
 
 const PAGE_SIZE = 50;
 const EMPLOYEE_FIELDS =
-  'employeeId name department designation employmentType email phone phoneSource phoneVerified phoneVerifiedBy whatsappOptOut role active deactivatedAt activatedAt lockedUntil source createdAt updatedAt';
+  'employeeId name department designation employmentType email phone phoneSource phoneVerified phoneVerifiedBy whatsappOptOut role active deactivatedAt activatedAt lockedUntil mfa.enabledAt source createdAt updatedAt';
 
 const text = (value, max) => {
   if (value === undefined) return undefined;
@@ -348,6 +349,17 @@ export function masterRoutes({ config, requireAuth }) {
       const employee = await Employee.findById(req.params.id);
       if (!employee) throw new HttpError(404, 'Employee not found');
       await unlockAccount({ employee, actor: req.employee._id, reason: requireReason(req.body) });
+      res.json({ ok: true });
+    }),
+  );
+
+  // A lost or replaced phone: the employee sets up two-step sign-in again at the next sign-in.
+  router.post(
+    '/employees/:id/reset-mfa',
+    wrap(async (req, res) => {
+      const employee = await Employee.findById(req.params.id);
+      if (!employee) throw new HttpError(404, 'Employee not found');
+      await resetMfa({ employee, actor: req.employee._id, reason: requireReason(req.body) });
       res.json({ ok: true });
     }),
   );

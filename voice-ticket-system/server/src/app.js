@@ -7,6 +7,7 @@ import { pinoHttp } from 'pino-http';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { isDatabaseReady } from './db.js';
 import { requireAuth as createRequireAuth } from './auth.js';
+import { createFileScanner } from './scan.js';
 import { identityRoutes } from './routes/identity.js';
 import { transcriptionRoutes } from './routes/transcription.js';
 import { routingRoutes } from './routes/routing.js';
@@ -108,6 +109,11 @@ export function createApp({ config, logger, speechClient, routingClassifier }) {
   // An empty CLIENT_ORIGIN means same-origin only (the reverse proxy serves the client and API).
   api.use(cors({ origin: config.clientOrigins.length ? config.clientOrigins : false }));
   api.use(express.json({ limit: '100kb' }));
+  // Sessions, two-step setup keys, tickets and exports must not stay in browser or proxy caches.
+  api.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   // Before the general limit: WATI's delivery reports come in bursts from a few addresses.
   api.use(webhookRoutes({ config, logger }));
   api.use(
@@ -120,18 +126,19 @@ export function createApp({ config, logger, speechClient, routingClassifier }) {
     }),
   );
 
-  const requireAuth = createRequireAuth(config.jwtSecret);
+  const requireAuth = createRequireAuth(config);
   api.use(identityRoutes({ config, requireAuth, loginLimiters: loginLimiters(config.rateLimit) }));
   const speech = createSpeechService({ settings: config.sarvam, logger, client: speechClient });
   api.use(transcriptionRoutes({ config, requireAuth, speech }));
-  api.use(ticketRoutes({ requireAuth, logger, routingClassifier }));
+  const fileScanner = createFileScanner(config.clamav, logger);
+  api.use(ticketRoutes({ requireAuth, logger, routingClassifier, fileScanner }));
   api.use(routingRoutes({ requireAuth, classifierAvailable: Boolean(routingClassifier) }));
   api.use(masterRoutes({ config, requireAuth }));
   api.use(importRoutes({ requireAuth }));
   api.use(slaRoutes({ requireAuth }));
   api.use(notificationRoutes({ config, requireAuth }));
   api.use(reportRoutes({ requireAuth }));
-  api.use(settingsRoutes({ requireAuth }));
+  api.use(settingsRoutes({ config, requireAuth }));
 
   // Alerts for a saved ticket are written straight away; the worker catches anything missed.
   ticketHooks.afterSave = (ticketId) => dispatchSoon(ticketId, { config, logger });

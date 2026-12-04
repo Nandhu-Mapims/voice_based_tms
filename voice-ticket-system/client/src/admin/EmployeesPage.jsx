@@ -4,6 +4,7 @@ import { formatDate } from '../api.js';
 function SignInSupport({ api, employee, notify, onChanged }) {
   const [issued, setIssued] = useState(null);
   const [reason, setReason] = useState('');
+  const [mfaReason, setMfaReason] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function run(action) {
@@ -22,6 +23,15 @@ function SignInSupport({ api, employee, notify, onChanged }) {
       setIssued(await api.post(`/employees/${employee._id}/access-code`, {}));
       onChanged();
     });
+  const resetTwoStep = (event) => {
+    event.preventDefault();
+    run(async () => {
+      await api.post(`/employees/${employee._id}/reset-mfa`, { reason: mfaReason });
+      setMfaReason('');
+      notify('Two-step sign-in reset. They set it up again at their next sign-in.');
+      onChanged();
+    });
+  };
   const unlock = (event) => {
     event.preventDefault();
     run(async () => {
@@ -46,10 +56,14 @@ function SignInSupport({ api, employee, notify, onChanged }) {
           <>
             <dt>Locked</dt>
             <dd className="warn">
-              Until {formatDate(employee.lockedUntil)} (too many wrong passwords)
+              Until {formatDate(employee.lockedUntil)} (too many wrong passwords or codes)
             </dd>
           </>
         )}
+        <dt>Two-step sign-in</dt>
+        <dd>
+          {employee.mfa?.enabledAt ? `On since ${formatDate(employee.mfa.enabledAt)}` : 'Off'}
+        </dd>
         <dt>Unused code</dt>
         <dd>
           {employee.accessCode
@@ -80,6 +94,15 @@ function SignInSupport({ api, employee, notify, onChanged }) {
             <input required value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
           <button disabled={busy}>Unlock</button>
+        </form>
+      )}
+      {employee.mfa?.enabledAt && (
+        <form className="inline" onSubmit={resetTwoStep}>
+          <label>
+            Reason for resetting two-step sign-in (e.g. lost phone; confirm the person first)
+            <input required value={mfaReason} onChange={(e) => setMfaReason(e.target.value)} />
+          </label>
+          <button disabled={busy}>Reset two-step sign-in</button>
         </form>
       )}
     </>

@@ -14,6 +14,7 @@ import { AuditPage } from './admin/AuditPage.jsx';
 import { SettingsPage } from './admin/SettingsPage.jsx';
 import { NotificationsPage } from './admin/NotificationsPage.jsx';
 import { AccountPage } from './pages/AccountPage.jsx';
+import { MfaRequiredPage } from './pages/TwoStep.jsx';
 import { EmployeesPage } from './admin/EmployeesPage.jsx';
 import { ActivationCodesPage } from './admin/ActivationCodesPage.jsx';
 import { DepartmentsPage } from './admin/DepartmentsPage.jsx';
@@ -115,7 +116,7 @@ function App() {
 
   // The unread count: on each page change, when alerts are read, and every minute.
   useEffect(() => {
-    if (!token || !user) return undefined;
+    if (!token || !user || user.mfa?.setupNeeded) return undefined;
     let cancelled = false;
     const load = () =>
       api
@@ -137,6 +138,20 @@ function App() {
       <LoginPage t={t} onLanguage={setLanguage} onSignedIn={startSession} notice={signInNotice} />
     );
   if (!user) return <p className="shell">…</p>;
+  // An admin must set up two-step sign-in before anything else; the server refuses other calls.
+  if (user.mfa?.setupNeeded)
+    return (
+      <MfaRequiredPage
+        api={api}
+        user={user}
+        t={t}
+        onSession={(newToken, newUser) => {
+          window.location.hash = '#/account';
+          startSession(newToken, newUser);
+        }}
+        onSignOut={signOut}
+      />
+    );
 
   const isAdmin = user.role === 'ADMIN';
   // Staff who are not HoDs get the queue while work is delegated to them.

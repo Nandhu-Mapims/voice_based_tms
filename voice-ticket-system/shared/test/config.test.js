@@ -71,8 +71,17 @@ test('account settings have safe defaults and reject a lockout threshold below 3
     accessCodeTtlHours: 72,
     lockoutThreshold: 10,
     lockoutMinutes: 15,
+    sessionHours: 8,
+    adminMfaRequired: false,
   });
   assert.throws(() => loadConfig({ LOGIN_LOCKOUT_THRESHOLD: '1' }), /LOGIN_LOCKOUT_THRESHOLD/);
+  assert.throws(() => loadConfig({ SESSION_HOURS: '24' }), /SESSION_HOURS/);
+  // Admin two-step sign-in is on by default in production.
+  const production = loadConfig({
+    NODE_ENV: 'production',
+    MONGO_URI: 'mongodb://mongo/voice_tickets',
+  });
+  assert.equal(production.accounts.adminMfaRequired, true);
 });
 
 test('speech settings have defaults and accept a decimal cost', () => {

@@ -14,6 +14,11 @@ export const REDACT_PATHS = [
   '*.token',
   '*.jwtSecret',
   '*.apiKey',
+  // Two-step sign-in: the authenticator key and the password-step token.
+  'secret',
+  '*.secret',
+  'mfaToken',
+  '*.mfaToken',
 ];
 
 /** @param {{ level?: string, service: string }} options */

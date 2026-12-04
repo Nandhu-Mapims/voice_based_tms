@@ -156,6 +156,10 @@ export function loadConfig(env = process.env, { requireJwtSecret = false } = {})
       // Consecutive wrong passwords before the account is locked, and for how long.
       lockoutThreshold: readInt(env, 'LOGIN_LOCKOUT_THRESHOLD', 10, problems, 3),
       lockoutMinutes: readInt(env, 'LOGIN_LOCKOUT_MINUTES', 15, problems, 1),
+      // How long a sign-in lasts before the employee must sign in again.
+      sessionHours: readInt(env, 'SESSION_HOURS', 8, problems, 1),
+      // Admins must use a second step (an authenticator app code) before any admin work.
+      adminMfaRequired: readBool(env, 'ADMIN_MFA_REQUIRED', isProduction, problems),
     },
     sarvam: {
       apiKey: env.SARVAM_API_KEY || '',
@@ -171,6 +175,12 @@ export function loadConfig(env = process.env, { requireJwtSecret = false } = {})
       // For the usage page's cost estimate only (INR per minute of audio, before GST).
       costPerMinute: readNumber(env, 'SARVAM_COST_PER_MINUTE_INR', 0.49, problems, 0),
     },
+    // Virus check for attachments through clamd. Empty host: no check (see docs/security.md).
+    clamav: {
+      host: env.CLAMAV_HOST || '',
+      port: readInt(env, 'CLAMAV_PORT', 3310, problems, 1),
+      timeoutMs: readInt(env, 'CLAMAV_TIMEOUT_MS', 15000, problems, 1000),
+    },
     // Links in messages point here (the address staff open the app at).
     publicAppUrl: readServiceUrl(env, 'APP_PUBLIC_URL', '', isProduction, problems),
     // WhatsApp through WATI. Without a URL and token only in-app alerts are sent.
@@ -184,6 +194,7 @@ export function loadConfig(env = process.env, { requireJwtSecret = false } = {})
       maxAttempts: readInt(env, 'WATI_MAX_ATTEMPTS', 5, problems, 1),
     },
   };
+  if (config.accounts.sessionHours > 12) problems.push('SESSION_HOURS must be at most 12');
   if (Boolean(config.wati.apiUrl) !== Boolean(config.wati.token))
     problems.push('WATI_API_URL and WATI_API_TOKEN must be set together');
   if (config.wati.webhookToken && config.wati.webhookToken.length < MIN_WEBHOOK_TOKEN_LENGTH)

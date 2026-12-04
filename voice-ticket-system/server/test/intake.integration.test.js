@@ -257,12 +257,13 @@ test(
     assert.deepEqual(hint.data, {
       department: { name: 'Information Technology' },
       category: { name: 'Printer' },
+      privacy: [],
     });
     const none = await api.call('POST', '/tickets/suggest', {
       token: tokens.anitha,
-      body: { text: 'something odd' },
+      body: { text: 'something odd for UHID 12345678' },
     });
-    assert.deepEqual(none.data, { department: null });
+    assert.deepEqual(none.data, { department: null, privacy: ['RECORD_NUMBER'] });
     assert.equal(await Ticket.countDocuments(), before);
   },
 );

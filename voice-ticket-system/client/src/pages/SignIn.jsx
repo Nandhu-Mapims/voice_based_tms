@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createApi } from '../api.js';
 import { LANGUAGES } from '../i18n.js';
+import { MfaCodeStep } from './TwoStep.jsx';
 
 const publicApi = createApi('');
 
@@ -47,6 +48,8 @@ export function LoginPage({ t, onLanguage, onSignedIn, notice }) {
   const [form, setForm] = useState({ employeeId: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Set when the account uses two-step sign-in: the token proving the password step.
+  const [challenge, setChallenge] = useState('');
 
   async function submit(event) {
     event.preventDefault();
@@ -54,12 +57,30 @@ export function LoginPage({ t, onLanguage, onSignedIn, notice }) {
     setError('');
     try {
       const result = await publicApi.post('/auth/login', form);
-      onSignedIn(result.token, result.user);
+      if (result.mfaRequired) {
+        setChallenge(result.mfaToken);
+        setForm({ ...form, password: '' });
+        setBusy(false);
+      } else onSignedIn(result.token, result.user);
     } catch (err) {
       setError(errorText(t, err));
       setBusy(false);
     }
   }
+
+  if (challenge)
+    return (
+      <SignInFrame t={t} onLanguage={onLanguage} title={t('mfaStepTitle')} intro="">
+        <MfaCodeStep
+          t={t}
+          api={publicApi}
+          challenge={challenge}
+          employeeId={form.employeeId}
+          onSignedIn={onSignedIn}
+          onCancel={() => setChallenge('')}
+        />
+      </SignInFrame>
+    );
 
   return (
     <SignInFrame
@@ -110,6 +131,7 @@ export function ActivatePage({ t, onLanguage, onSignedIn }) {
   const [form, setForm] = useState({ employeeId: '', code: '', newPassword: '', confirm: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [challenge, setChallenge] = useState('');
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value });
 
   async function submit(event) {
@@ -120,6 +142,12 @@ export function ActivatePage({ t, onLanguage, onSignedIn }) {
     try {
       const { employeeId, code, newPassword } = form;
       const result = await publicApi.post('/auth/activate', { employeeId, code, newPassword });
+      // A reset code changes the password but does not skip two-step sign-in.
+      if (result.mfaRequired) {
+        setChallenge(result.mfaToken);
+        setBusy(false);
+        return;
+      }
       window.location.hash = '#/new';
       onSignedIn(result.token, result.user);
     } catch (err) {
@@ -127,6 +155,30 @@ export function ActivatePage({ t, onLanguage, onSignedIn }) {
       setBusy(false);
     }
   }
+
+  if (challenge)
+    return (
+      <SignInFrame
+        t={t}
+        onLanguage={onLanguage}
+        title={t('mfaStepTitle')}
+        intro={t('passwordSaved')}
+      >
+        <MfaCodeStep
+          t={t}
+          api={publicApi}
+          challenge={challenge}
+          employeeId={form.employeeId}
+          onSignedIn={(token, user) => {
+            window.location.hash = '#/new';
+            onSignedIn(token, user);
+          }}
+          onCancel={() => {
+            window.location.hash = '#/';
+          }}
+        />
+      </SignInFrame>
+    );
 
   return (
     <SignInFrame

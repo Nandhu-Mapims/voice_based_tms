@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises';
 import express from 'express';
 import mongoose from 'mongoose';
 import multer from 'multer';
+import { recordAudit } from '../audit.js';
 import {
   Category,
   CLOSED_TICKET_STATUSES,
@@ -18,6 +19,7 @@ import {
 } from '../models.js';
 import { requireRole } from '../auth.js';
 import { HttpError, wrap } from '../http.js';
+import { privacyFlags } from '../privacy.js';
 import { routeText } from '../routing/engine.js';
 import { DEPARTMENT_OWNER_POPULATE, ownerOf } from '../routing/owner.js';
 import { currentRules, failedRouting, routeTicket } from '../routing/service.js';
@@ -147,7 +149,7 @@ function listRow(ticket, employee, led, staffView, now) {
  * @param {{ requireAuth: Function, logger?: import('pino').Logger,
  *   routingClassifier?: { name: string, version: string, classify: Function } }} deps
  */
-export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
+export function ticketRoutes({ requireAuth, logger, routingClassifier, fileScanner }) {
   const router = express.Router();
 
   router.post(
@@ -189,6 +191,7 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
             }
           : undefined,
         location: optionalText(body.location, 200, 'Location'),
+        privacyFlags: undefined,
         startedWhen: optionalChoice(body.startedWhen, TICKET_STARTED_WHEN, 'When it started'),
         serviceStopped: optionalChoice(
           body.serviceStopped,
@@ -199,6 +202,10 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
           ? 'VOICE'
           : (optionalChoice(body.source, ['VOICE', 'TEXT'], 'source') ?? 'TEXT'),
       };
+
+      const flags = privacyFlags(`${description}
+${fields.location ?? ''}`);
+      if (flags.length) fields.privacyFlags = flags;
 
       // A routing failure must never lose the ticket: it goes to triage instead.
       let route;
@@ -256,18 +263,20 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
     requireAuth,
     wrap(async (req, res) => {
       const text = optionalText(req.body?.text, 5000, 'Text') ?? '';
-      if (text.length < 3) return res.json({ department: null });
+      if (text.length < 3) return res.json({ department: null, privacy: [] });
       const { compiled } = await currentRules();
       // Shown whenever the rules point to one department, whatever the routing mode.
       const { suggestion } = routeText(compiled, text);
-      res.json(
-        suggestion
+      res.json({
+        ...(suggestion
           ? {
               department: { name: suggestion.departmentName },
               category: suggestion.categoryName ? { name: suggestion.categoryName } : null,
             }
-          : { department: null },
-      );
+          : { department: null }),
+        // The form warns the employee to take patient details out before sending.
+        privacy: privacyFlags(text),
+      });
     }),
   );
 
@@ -509,8 +518,29 @@ export function ticketRoutes({ requireAuth, logger, routingClassifier }) {
       const contentType = detectAttachmentType(req.file.buffer);
       if (!contentType) throw new HttpError(400, 'Attach a JPEG, PNG or WebP photo, or a PDF');
       const internal = relation.staff && req.body?.internal === 'true';
-
       const name = safeFileName(req.file.originalname, contentType);
+
+      const verdict = await fileScanner.check(req.file.buffer);
+      if (!verdict.clean) {
+        logger.warn(
+          { alert: 'malware', signature: verdict.signature, ticket: ticket.number },
+          'Attachment refused by the virus check',
+        );
+        await recordAudit({
+          actor: req.employee._id,
+          action: 'ATTACHMENT_REFUSED',
+          entity: 'Ticket',
+          entityId: ticket._id,
+          reason: `Virus check: ${verdict.signature}`,
+          changes: { file: { from: null, to: name } },
+        });
+        throw new HttpError(
+          422,
+          'This file was refused because the virus check flagged it. Do not open it on other computers; tell IT.',
+          'FILE_INFECTED',
+        );
+      }
+
       const bucket = attachmentBucket();
       const upload = bucket.openUploadStream(name, {
         metadata: { ticket: ticket._id, uploadedBy: req.employee._id, contentType },

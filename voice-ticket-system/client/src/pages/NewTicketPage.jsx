@@ -250,9 +250,16 @@ export function NewTicketPage({ api, user, t }) {
           <p className="hint" aria-live="polite">
             {shownHint.department
               ? t('likely', {
-                  department: `${shownHint.department.name} (${shownHint.category.name})`,
+                  department: shownHint.category
+                    ? `${shownHint.department.name} (${shownHint.category.name})`
+                    : shownHint.department.name,
                 })
               : t('likelyNone')}
+          </p>
+        )}
+        {shownHint?.privacy?.length > 0 && (
+          <p className="callout" aria-live="polite">
+            {t('privacyWarning')}
           </p>
         )}
 

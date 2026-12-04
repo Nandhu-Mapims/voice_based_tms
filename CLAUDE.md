@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository layout
 
-- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phases 1 (foundation), 2 (masters: HR import, departments/HoDs, categories), 3 (sign-in and ticket intake UI), 4 (Sarvam voice integration), 5 (classification and department routing), 6 (HoD work queue, collaboration and SLA) 7 (notifications: in-app alerts and WhatsApp through WATI) and 8 (reports, exports, audit report, settings history and retention) are done.
+- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phases 1 (foundation), 2 (masters: HR import, departments/HoDs, categories), 3 (sign-in and ticket intake UI), 4 (Sarvam voice integration), 5 (classification and department routing), 6 (HoD work queue, collaboration and SLA) 7 (notifications: in-app alerts and WhatsApp through WATI), 8 (reports, exports, audit report, settings history and retention) and 9 (security, privacy, reliability and backup) are done.
 - `voice-ticket-system/` is the app. All paths below are relative to it unless they start with `.github/`.
 - The Git root is this folder (branch `main`). CI is defined in `.github/workflows/ci.yml` and runs with `voice-ticket-system` as its working directory.
 - `Voice_Ticket_System_Starter.zip` is the original prototype, kept for reference and ignored by Git.
@@ -30,10 +30,16 @@ npm run migrate -w server           # apply migrations; migrate:status to list
 npm run seed -w server -- seeds/example.json
 npm run bootstrap-admin -w server   # env BOOTSTRAP_ADMIN_ID / BOOTSTRAP_ADMIN_PASSWORD
 npm run set-password -w server      # env SET_PASSWORD_EMPLOYEE_ID / SET_PASSWORD; ends that user's sessions
+npm run reset-mfa -w server         # env RESET_MFA_EMPLOYEE_ID / RESET_MFA_REASON (when no other admin can)
+npm run redact-ticket -w server     # env REDACT_TICKET / REDACT_REASON / REDACT_DESCRIPTION / REDACT_MESSAGES / REDACT_ATTACHMENTS
+npm run ops-status -w server        # queue health as JSON; exit 2 when something is stuck
+LOAD_MONGO_URI=mongodb://127.0.0.1:27117/vts_load npm run load-test -w server   # db name must contain "load"; dropped
+ACCESS_REPORT=matrix.md node --test test/access.integration.test.js   # (in server/, with TEST_MONGO_URI) writes the access matrix
+deploy/scripts/backup.sh / restore-test.sh   # encrypted backup; restore into a --network none container (docs/operations.md)
 npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dry-run]   # staff test set; costs Sarvam credits
 ```
 
-`server/test/*.integration.test.js` are skipped unless `TEST_MONGO_URI` is set. `test/support.js` starts the real API against a fresh database, and `masters.integration.test.js` walks through the Phase 2 acceptance scenarios in order. It needs an account that can create and drop databases, so the limited app user is not enough; CI provides one. Staging is `compose.staging.yaml`, and the runbook in `docs/operations.md` covers deploy, backup and restore, and secret rotation.
+`server/test/*.integration.test.js` are skipped unless `TEST_MONGO_URI` is set. `test/support.js` starts the real API against a fresh database, and `masters.integration.test.js` walks through the Phase 2 acceptance scenarios in order. It needs an account that can create and drop databases, so the limited app user is not enough; CI provides one. Staging is `compose.staging.yaml` (resource limits, read-only hardened app containers, log rotation, optional `--profile scan` ClamAV). Docs: `docs/operations.md` (runbook), `docs/security.md` (threat review, retention, open decisions), `docs/deployment-checklist.md`, `docs/phase9-evidence.md`.
 
 ## Architecture
 
@@ -50,21 +56,27 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
   1. pino-http, which sets the request ID (reusing a valid `X-Request-Id`), logs only method, URL and status, and ignores `/health/*`
   2. helmet
   3. `/health/live` and `/health/ready` (the latter pings Mongo)
-  4. the `/api` router: CORS (same-origin unless `CLIENT_ORIGIN` lists origins), a 100 kB JSON limit, a per-IP rate limit, then the route modules
+  4. the `/api` router: CORS (same-origin unless `CLIENT_ORIGIN` lists origins), a 100 kB JSON limit, `Cache-Control: no-store`, a per-IP rate limit, then the route modules
+- **`test/access.integration.test.js` walks every route of the app** and checks it anonymously, as a plain employee and as an admin before two-step sign-in. A new route must be protected, and employee-reachable routes must be added to its `EMPLOYEE` list (public ones to `PUBLIC`).
 - Route modules in `routes/` each export `xRoutes({ config, requireAuth, ... })`:
-  - `identity.js` (login, `/auth/activate` with a one-time code, `/auth/change-password`, `/me`; login and activate share per-account+IP and per-IP limiters on failures)
+  - `identity.js` (login, `/auth/activate` with a one-time code, `/auth/mfa` second step, `/auth/mfa/setup|enable|disable`, `/auth/change-password`, `/me` with `mfa: { enabled, required, setupNeeded }`; login, activate and `/auth/mfa` share per-account+IP and per-IP limiters on failures)
   - `transcription.js` (`POST /transcribe` with a per-employee limit, `GET /transcribe/status`, and admin `/voice/usage`, `/voice/settings` for keyterms, `/voice/resume`)
   - `tickets.js` (intake, lists and queue views, `POST /tickets/:id/actions`, assignees, transfer targets, admin route, attachments)
   - `sla.js` (admin SLA policy)
   - `notifications.js` (own alerts and `/me/notifications` WhatsApp preferences; admin `/notifications/admin/*`: settings, overview, deliveries with retry, contacts)
   - `reports.js` (`/reports/options|summary|tickets|export` for HoDs and admins; admin `/audit-report` and `/audit-report/export`; exports are audited and rate limited per employee)
-  - `settings.js` (admin `/settings/retention` and `/settings/history`)
+  - `settings.js` (admin `/settings/status` (queues, worker heartbeat, security switches), `/settings/retention` and `/settings/history`)
   - `webhooks.js` (`POST /webhooks/wati/:token`, mounted before the global rate limiter with its own; a wrong token is 404, and `redactUrl` keeps the token out of logs)
-  - `masters.js` (admin only: employees including access codes and unlock, departments and HoDs, categories, exceptions, audit)
+  - `masters.js` (admin only: employees including access codes, unlock and `reset-mfa`, departments and HoDs, categories, exceptions, audit)
   - `imports.js` (admin only: HR employee import)
 - Throw `HttpError(status, message, code?)` (`http.js`) from route or service code for a safe 4xx; the error handler returns its message, plus `code` when given (the client maps codes such as `NO_SPEECH` or `VOICE_BUSY` to translated text).
 - Error handler: it maps `HttpError`, multer, bad-JSON, oversize, `CastError`, `ValidationError` and duplicate-key errors to 4xx. Anything else becomes a 500, and the error is attached to `res.err` so pino-http logs it once. Responses include `requestId`.
-- `auth.js`: JWTs are HS256, 8 h, with payload `{ sub, sv }`. `requireAuth` reloads the employee and rejects the token if the account is inactive or `sv` no longer matches `Employee.sessionVersion`. Incrementing `sessionVersion` ends all of that user's sessions.
+- `auth.js`: JWTs are HS256, `SESSION_HOURS` (8, max 12), payload `{ sub, sv, mfa? }`. `requireAuth` reloads the employee and rejects the token if the account is inactive, `sv` no longer matches `Employee.sessionVersion`, or it is a `use`-typed token (the 5-minute `mfaToken` from the password step). Incrementing `sessionVersion` ends all of that user's sessions. When `ADMIN_MFA_REQUIRED` (default on in production) and the employee is ADMIN without `mfa: true` in the token, every route answers 403 `MFA_SETUP_REQUIRED` except those using `requireAuth.setup` (`/me`, MFA setup/enable, change-password).
+- `totp.js` (pure RFC 6238: SHA-1, 6 digits, 30 s, ±1 step; `matchCode` refuses steps ≤ `lastStep`) and `mfa.js` (setup with `mfa.pendingSecret`, enable, `verifyMfaSignIn` with a conditional `lastStep` update against replay, disable (not for required admins), `resetMfa` by another admin; all bump `sessionVersion` and audit). Wrong codes go through `recordFailedSignIn` (shared lockout); with MFA on, a correct password does not reset `failedLogins`. `Employee.mfa.{secret,pendingSecret}` are `select: false`.
+- `passwords.js`: scrypt (N=2^15, r=8, p=3) in the libuv pool, never blocking the event loop; old bcrypt hashes verify and `attemptLogin` rehashes them (`needsRehash`).
+- `scan.js`: optional ClamAV INSTREAM client (`CLAMAV_HOST`); `createApp` passes `fileScanner` to ticket routes. When on, attachments are stored only after a clean verdict; unreachable clamd → 503 `SCAN_UNAVAILABLE` (fail closed); a finding → 422 `FILE_INFECTED`, audit `ATTACHMENT_REFUSED`.
+- `privacy.js`: `privacyFlags(text)` heuristics (`RECORD_NUMBER`, `PATIENT_NAME`, Tamil included). `/tickets/suggest` returns `privacy` for the intake warning; `POST /tickets` stores `ticket.privacyFlags` (shown on the detail). `tickets/redact.js` `redactTicket` replaces text, deletes GridFS files, adds an internal `REDACTED` event and audit `TICKET_REDACTED`.
+- `ops/status.js`: `queueStatus()` (outbox older than 5 min, WhatsApp overdue 15 min, worker heartbeat in Setting `worker.status` older than 3 min, failing jobs) and `recordHeartbeat`.
 - `accounts.js` holds sign-in policy: `attemptLogin` (lockout after `LOGIN_LOCKOUT_THRESHOLD` wrong passwords, a dummy bcrypt check for unknown IDs), one-time codes (`issueAccessCode`, `redeemAccessCode`: 8 characters, scrypt-hashed, one live code per employee in `AccessCode`, 5 tries, TTL-deleted), `changePassword` and `unlockAccount`. Every password change goes through `setPassword`, which also bumps `sessionVersion`. There is no email/SMS reset: admins issue codes (plan Phase 3 fallback until SSO or another channel is approved).
 - `models.js`: Mongoose models `Department`, `Employee`, `Category` (unique `code`), `Ticket`, `HodAssignment`, `ImportRun`, `AuditEvent`, `Notification`, `WebhookEvent` and `SettingVersion`.
   - **Departments:** one collection holds HR home departments and service departments. Only `receivesTickets: true` departments can have HoDs or categories. `Department.hod` and `backupHod` are the current holders; `HodAssignment` keeps the dated history.
@@ -133,7 +145,7 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
 
 **`client/src/`**
 
-- `main.jsx` is the shell: sign-in (`#/activate` for codes), then the page chosen by `#/<page>[/<param>]`: `new` (intake, default), `mine`, `ticket/<id>` (`pages/TicketDetailPage.jsx`, which renders only the `actions` the server offers), `queue` (tab shown to HoDs, admins and staff with `assignedOpen` work from `/me`), `account`. Admins also get a second row of tabs for the `admin/*Page.jsx` pages.
+- `main.jsx` is the shell: sign-in (`#/activate` for codes; both may continue to `MfaCodeStep` in `pages/TwoStep.jsx`), `MfaRequiredPage` alone while `user.mfa.setupNeeded`, then the page chosen by `#/<page>[/<param>]`: `new` (intake, default), `mine`, `ticket/<id>` (`pages/TicketDetailPage.jsx`, which renders only the `actions` the server offers), `queue` (tab shown to HoDs, admins and staff with `assignedOpen` work from `/me`), `account`. Admins also get a second row of tabs for the `admin/*Page.jsx` pages.
 - Every page receives `{ api, user, t, notify }`. `api` is `createApi(token, onUnauthorized)` from `api.js`; a 401 ends the session with a "session ended" notice, and a failed connection is `ApiError` status 0. `t` is the translator from `i18n.js` (English/Tamil for employee screens; admin screens are English only; the Tamil needs native review).
 - `drafts.js` keeps the unsent ticket in localStorage per employee, with its `clientRequestId`. It survives an expired session and is cleared after a successful submit or an explicit sign-out.
 - `routing.jsx` holds the triage reason texts, priority badge and candidate list shared by the ticket pages and `admin/RoutingPage.jsx`.
@@ -146,13 +158,15 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
 - It uses the automatic JSX runtime (`vite.config.js`), so files do not import `React`.
 - It calls same-origin `/api`: Vite proxies it in development, and Caddy routes it in staging.
 
-**`worker/`**: runs `runSlaSweep` every minute and `dispatchPending`, `reconcileWhatsapp` and `sendPending` every 15 s, and `applyRetention` hourly, importing from `server/src` (the Docker worker image copies it). It sets `ticketHooks.afterSave` too. Run one instance.
+**`worker/`**: runs `runSlaSweep` every minute and `dispatchPending`, `reconcileWhatsapp` and `sendPending` every 15 s, `recordHeartbeat` every 15 s, a queue check every 5 min (logs `alert: 'queue'`), and `applyRetention` hourly, importing from `server/src` (the Docker worker image copies it). It sets `ticketHooks.afterSave` too. Run one instance.
 
 **Deployment (`compose.staging.yaml`, `Dockerfile` targets `server | worker | web`)**
 
 - `mongo` is on an internal network and runs `deploy/mongo-init` once, which creates a `readWrite` app user.
 - `migrate` is a one-off job that must succeed before `server` starts.
 - `server` uses `TRUST_PROXY=1` and is health-checked with `/health/ready`.
+- `server`, `worker` and `migrate` are read-only with `cap_drop: ALL` and `no-new-privileges`; every service has CPU/memory/pids limits (env-overridable) and rotated logs; `clamav` exists only under `--profile scan`.
+- `deploy/scripts/backup.sh` (mongodump inside the mongo container → GnuPG AES-256 → `.gpg`, `.counts.json`, `.sha256`) and `restore-test.sh` (decrypt into a `--network none` container, compare counts).
 - `worker` runs the SLA and notification jobs; it is on the frontend network as well for outbound access to WATI. Both `server` and `worker` get `WATI_API_URL`/`WATI_API_TOKEN`; only `server` gets `WATI_WEBHOOK_TOKEN`.
 - `web` is Caddy with the built client. It provides HTTPS, CSP and other headers, routes `/api` to the server, and does not expose `/health`. Only `web` publishes ports.
 
@@ -187,6 +201,13 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
 - Handle webhooks idempotently.
 - Keep HR details and patient identifiers out of WhatsApp messages.
 
+**Security (Phase 9)**
+
+- Admin work requires a session that passed two-step sign-in when `ADMIN_MFA_REQUIRED`; never add a bypass. A reset code never skips the code step.
+- No route without `requireAuth` except sign-in steps and the WATI webhook (the access test enforces it).
+- Uploads: type from bytes, size/count limits, and the virus check when configured, fail closed.
+- Patient identifiers: warn and flag, never block; removal is `redact-ticket`, audited.
+
 **Data**
 
 - Employee imports upsert on employee ID and show a preview before committing.
@@ -202,6 +223,8 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
 
 - The voice pause and the per-employee transcription limit are in memory, so they only work with a single API instance.
 - Whether `codemix` or keyterms help, and how good Tamil recognition is, is unproven until the staff test set (`server/speech-samples/`) has been run and reviewed. Sarvam's audio retention is not stated in its docs and must be confirmed with the vendor.
+- Open Phase 9 decisions (docs/security.md): retention periods for tickets/attachments/audit (then a deletion job), disk encryption on the VPS, whether to run ClamAV, the off-site backup location and passphrase holder, who receives `alert` log lines.
+- TOTP secrets are stored unencrypted in MongoDB (`select: false`); protect database access and backups.
 - Still to build:
   - SSO or a self-service reset channel (codes are admin-issued for now)
   - real SLA targets and working hours from each department (placeholders now), public holidays in the clock

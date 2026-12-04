@@ -12,6 +12,10 @@
     "seed": "node src/seed.js",
     "bootstrap-admin": "node src/bootstrap-admin.js",
     "set-password": "node src/set-password.js",
+    "reset-mfa": "node src/reset-mfa.js",
+    "ops-status": "node src/ops-status.js",
+    "redact-ticket": "node src/redact-ticket.js",
+    "load-test": "node load/load-test.js",
     "speech-eval": "node src/speech-eval.js"
   },
   "dependencies": {

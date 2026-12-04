@@ -733,6 +733,7 @@ export function TicketDetailPage({ api, user, t, id }) {
       )}
 
       <h3>{t('description')}</h3>
+      {ticket.privacyFlags?.length > 0 && <p className="callout">{t('privacyTicketNote')}</p>}
       <p className="description">{ticket.description}</p>
       {ticket.masked && (
         <p>

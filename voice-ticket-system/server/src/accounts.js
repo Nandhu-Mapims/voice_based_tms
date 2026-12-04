@@ -9,6 +9,7 @@ import {
   hashPassword,
   isAcceptablePassword,
   MIN_PASSWORD_LENGTH,
+  needsRehash,
   verifyPassword,
 } from './passwords.js';
 
@@ -95,7 +96,15 @@ export async function attemptLogin({ employeeId, password, accounts }) {
   if (employee.lockedUntil > new Date()) return { locked: employee.lockedUntil };
 
   if (await verifyPassword(password, employee.passwordHash)) {
-    if (employee.failedLogins || employee.lockedUntil)
+    // An older hash (bcrypt) is replaced now that the password is known; sessions are unaffected.
+    if (needsRehash(employee.passwordHash))
+      await Employee.updateOne(
+        { _id: employee._id, passwordHash: employee.passwordHash },
+        { $set: { passwordHash: await hashPassword(password) } },
+      );
+    // With two-step sign-in the count is cleared only after the code, so a known password cannot
+    // be used to reset the count between guesses at the code.
+    if ((employee.failedLogins || employee.lockedUntil) && !employee.mfa?.enabledAt)
       await Employee.updateOne(
         { _id: employee._id },
         { $set: { failedLogins: 0 }, $unset: { lockedUntil: 1 } },
@@ -103,6 +112,14 @@ export async function attemptLogin({ employeeId, password, accounts }) {
     return { employee };
   }
 
+  return recordFailedSignIn(employee, accounts);
+}
+
+/**
+ * Counts a wrong password or two-step code and locks the account at the threshold.
+ * @returns {Promise<{ locked?: Date }>}
+ */
+export async function recordFailedSignIn(employee, accounts) {
   const updated = await Employee.findByIdAndUpdate(
     employee._id,
     { $inc: { failedLogins: 1 } },
@@ -115,7 +132,7 @@ export async function attemptLogin({ employeeId, password, accounts }) {
       action: 'ACCOUNT_LOCKED',
       entity: 'Employee',
       entityId: employee._id,
-      reason: `${accounts.lockoutThreshold} wrong passwords in a row`,
+      reason: `${accounts.lockoutThreshold} wrong passwords or codes in a row`,
       changes: { lockedUntil: { from: null, to: lockedUntil } },
     });
     return { locked: lockedUntil };

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from './common.jsx';
+import { TwoStepSettings } from './TwoStep.jsx';
 
 /** The employee's mobile number for WhatsApp alerts: confirm it, or opt out. */
 function WhatsappSettings({ api, t }) {
@@ -159,6 +160,7 @@ export function AccountPage({ api, user, t, onSession }) {
         )}
         <button disabled={busy}>{t('changePassword')}</button>
       </form>
+      <TwoStepSettings api={api} user={user} t={t} onSession={onSession} />
       <WhatsappSettings api={api} t={t} />
     </section>
   );

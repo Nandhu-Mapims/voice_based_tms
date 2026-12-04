@@ -1,8 +1,77 @@
-// Admin: retention values, and the history of every admin setting. Each save of the routing
+// Admin: system status (queues and worker), retention values, and the history of every admin
+// setting. Each save of the routing
 // settings, SLA policy, notification settings, voice keyterms or retention is kept as a numbered
 // version with who saved it and why.
 import { useEffect, useState } from 'react';
 import { formatDate } from '../api.js';
+
+const yesNo = (value) => (value ? 'On' : 'Off');
+
+/** Queues and the worker heartbeat; what to do is in docs/operations.md ("Stuck queue"). */
+function SystemStatus({ api, notify }) {
+  const [status, setStatus] = useState(null);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    api
+      .get('/settings/status')
+      .then(setStatus)
+      .catch((err) => notify(err.message));
+  }, [api, notify, version]);
+  if (!status) return <p>Loading…</p>;
+  const { outbox, whatsapp, worker, security } = status;
+  return (
+    <>
+      {status.ok ? (
+        <p className="notice" role="status">
+          All queues are moving. Checked {formatDate(status.at)}.
+        </p>
+      ) : (
+        <div className="callout" role="alert">
+          <p>
+            <strong>Needs attention</strong> (checked {formatDate(status.at)}). See “Stuck queue” in
+            the operations runbook.
+          </p>
+          <ul>
+            {status.problems.map((p) => (
+              <li key={p.code + p.text}>{p.text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <dl className="facts">
+        <dt>Worker last seen</dt>
+        <dd>{worker.lastSeen ? formatDate(worker.lastSeen) : 'Never'}</dd>
+        <dt>Tickets with alerts waiting</dt>
+        <dd>
+          {outbox.pendingTickets} ({outbox.stuckTickets} for more than {status.limits.outboxMinutes}{' '}
+          min)
+        </dd>
+        <dt>WhatsApp due or sending</dt>
+        <dd>
+          {whatsapp.dueOrSending} ({whatsapp.overdue} overdue by more than{' '}
+          {status.limits.whatsappOverdueMinutes} min)
+        </dd>
+        <dt>WhatsApp failed, last 24 h</dt>
+        <dd>{whatsapp.failedLast24h}</dd>
+        <dt>Admin two-step sign-in required</dt>
+        <dd>{yesNo(security.adminMfaRequired)}</dd>
+        <dt>Session length</dt>
+        <dd>{security.sessionHours} h</dd>
+        <dt>Attachment virus check</dt>
+        <dd>{yesNo(security.virusCheck)}</dd>
+        <dt>WhatsApp (WATI) configured</dt>
+        <dd>{yesNo(security.whatsappConfigured)}</dd>
+        <dt>Voice (Sarvam) configured</dt>
+        <dd>{yesNo(security.speechConfigured)}</dd>
+      </dl>
+      <div className="actions">
+        <button className="secondary" onClick={() => setVersion((v) => v + 1)}>
+          Check again
+        </button>
+      </div>
+    </>
+  );
+}
 
 const RETENTION_LABELS = {
   transcriptionLogDays:
@@ -136,6 +205,10 @@ export function SettingsPage({ api, notify }) {
 
   return (
     <>
+      <section className="panel">
+        <h2>System status</h2>
+        <SystemStatus api={api} notify={notify} />
+      </section>
       <section className="panel">
         <h2>Retention</h2>
         <Retention api={api} notify={notify} />

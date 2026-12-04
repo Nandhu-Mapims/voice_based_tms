@@ -1045,3 +1045,17 @@ label.inline-label select {
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
+
+/* Two-step sign-in setup: the QR code stays black on white whatever the theme, for scanners. */
+.mfa-setup .qr {
+  display: block;
+  background: #fff;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+.mfa-setup .secret {
+  font-family: ui-monospace, Consolas, monospace;
+  letter-spacing: 0.08em;
+  word-break: break-all;
+}

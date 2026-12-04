@@ -1,9 +1,10 @@
-// Admin: retention values and the history of every admin setting (who saved which version, why).
+// Admin: system status (queues, worker), retention values and the history of every admin setting (who saved which version, why).
 import express from 'express';
 import { diffFields, recordAudit } from '../audit.js';
 import { requireRole } from '../auth.js';
 import { HttpError, wrap } from '../http.js';
 import { SettingVersion } from '../models.js';
+import { queueStatus } from '../ops/status.js';
 import {
   cleanRetention,
   RETENTION_LIMITS,
@@ -18,9 +19,26 @@ const readReason = (body) => {
   return reason.slice(0, 500);
 };
 
-export function settingsRoutes({ requireAuth }) {
+export function settingsRoutes({ config, requireAuth }) {
   const router = express.Router();
   router.use('/settings', requireAuth, requireRole('ADMIN'));
+
+  // Queues, worker heartbeat and the security switches this server runs with.
+  router.get(
+    '/settings/status',
+    wrap(async (_req, res) =>
+      res.json({
+        ...(await queueStatus()),
+        security: {
+          adminMfaRequired: config.accounts.adminMfaRequired,
+          sessionHours: config.accounts.sessionHours,
+          virusCheck: Boolean(config.clamav.host),
+          whatsappConfigured: Boolean(config.wati.apiUrl && config.wati.token),
+          speechConfigured: Boolean(config.sarvam.apiKey),
+        },
+      }),
+    ),
+  );
 
   router.get(
     '/settings/retention',

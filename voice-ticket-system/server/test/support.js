@@ -36,12 +36,13 @@ export async function startTestApi({
     { NODE_ENV: 'test', JWT_SECRET: 'integration-secret-'.padEnd(48, 'x'), ...env },
     { requireJwtSecret: true },
   );
-  const server = createApp({
+  const app = createApp({
     config,
     logger: createLogger({ level: 'silent', service: 'test' }),
     speechClient,
     routingClassifier,
-  }).listen(0, '127.0.0.1');
+  });
+  const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api`;
 
@@ -87,7 +88,7 @@ export async function startTestApi({
     await mongoose.disconnect();
   }
 
-  return { call, createAccount, login, close };
+  return { app, call, createAccount, login, close };
 }
 
 /** Uploads CSV text as an employee import. */

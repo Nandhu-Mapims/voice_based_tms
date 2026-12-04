@@ -152,6 +152,8 @@ export async function ticketDetail(ticket, relation, employee, now = new Date())
         ? { summary: data.resolution.summary, at: data.resolution.at }
         : null,
     reopenCount: data.reopenCount ?? 0,
+    // The text looked like it held a patient identifier when it was sent.
+    privacyFlags: masked ? [] : (data.privacyFlags ?? []),
     closedAt: data.closedAt ?? null,
     // When a resolved ticket will close by itself, if management switched that on.
     autoCloseAt:
