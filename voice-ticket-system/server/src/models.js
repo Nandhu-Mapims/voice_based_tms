@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { NOTIFYING_EVENTS, NOTIFYING_MESSAGES } from './notifications/rules.js';
 import { PRIORITIES, TRIAGE_REASONS } from './routing/engine.js';
 
 const { Schema, model } = mongoose;
@@ -50,6 +51,10 @@ export const Employee = model(
       phone: String,
       phoneSource: { type: String, enum: ['HR_IMPORT', 'ADMIN'] },
       phoneVerified: { type: Boolean, default: false },
+      // Who confirmed the number: the employee on the Account page, or an admin.
+      phoneVerifiedBy: { type: String, enum: ['SELF', 'ADMIN', null] },
+      // The employee does not want WhatsApp messages (in-app alerts still appear).
+      whatsappOptOut: { type: Boolean, default: false },
       // No password until the account is activated with an admin-issued code; such accounts
       // cannot sign in.
       passwordHash: { type: String, select: false },
@@ -135,9 +140,14 @@ export const Category = model(
   ),
 );
 
+// Notification outbox: a ticket change that should alert someone is marked PENDING in the same
+// document write, so it cannot be lost; notifications/dispatch.js turns it into notifications.
+const OUTBOX = { type: String, enum: ['PENDING', 'DONE'] };
+
 const eventSchema = new Schema(
   {
     at: { type: Date, default: Date.now },
+    outbox: OUTBOX,
     by: { type: ObjectId, ref: 'Employee' },
     action: String,
     note: String,
@@ -190,6 +200,7 @@ const messageSchema = new Schema({
   },
   body: { type: String, required: true, maxlength: MAX_MESSAGE_LENGTH },
   internal: { type: Boolean, default: false },
+  outbox: OUTBOX,
 });
 
 // How the routing rules saw the ticket when it was submitted, and what people did about it.
@@ -285,6 +296,9 @@ const ticketSchema = new Schema(
       pausedMinutes: { type: Number, default: 0 },
       escalationLevel: { type: Number, default: 0 }, // 1: backup HoD, 2: admins
       escalatedAt: Date,
+      // When the department is warned that the resolution target is near (see warnAtPercent).
+      warnAt: Date,
+      warnedAt: Date,
     },
     resolution: { summary: String, by: { type: ObjectId, ref: 'Employee' }, at: Date },
     resolvedAt: Date,
@@ -310,10 +324,37 @@ ticketSchema.index(
   { partialFilterExpression: { 'transfer.status': 'PENDING' } },
 );
 ticketSchema.index({ status: 1, 'sla.resolutionDueAt': 1 });
+// The notification outbox (see OUTBOX).
+ticketSchema.index(
+  { 'events.outbox': 1 },
+  { partialFilterExpression: { 'events.outbox': 'PENDING' } },
+);
+ticketSchema.index(
+  { 'messages.outbox': 1 },
+  { partialFilterExpression: { 'messages.outbox': 'PENDING' } },
+);
+// New events and messages that alert someone join the outbox in the same write.
+ticketSchema.pre('save', function markOutbox() {
+  for (const event of this.events)
+    if (event.isNew && !event.outbox && NOTIFYING_EVENTS.has(event.action))
+      event.outbox = 'PENDING';
+  for (const message of this.messages)
+    if (message.isNew && !message.outbox && NOTIFYING_MESSAGES.has(message.kind))
+      message.outbox = 'PENDING';
+});
 ticketSchema.index(
   { requester: 1, clientRequestId: 1 },
   { unique: true, partialFilterExpression: { clientRequestId: { $type: 'string' } } },
 );
+
+// The API and worker register a listener that dispatches the outbox right after a save.
+export const ticketHooks = { afterSave: null };
+ticketSchema.post('save', (ticket) => {
+  const waiting =
+    ticket.events.some((e) => e.outbox === 'PENDING') ||
+    ticket.messages.some((m) => m.outbox === 'PENDING');
+  if (waiting) ticketHooks.afterSave?.(ticket._id);
+});
 
 export const Ticket = model('Ticket', ticketSchema);
 
@@ -481,4 +522,82 @@ export const RoutingExample = model(
       { unique: true, partialFilterExpression: { ticket: { $type: 'objectId' } } },
     )
     .index({ createdAt: -1 }),
+);
+
+// One alert for one person: in the app (always) and on WhatsApp (when switched on, with an
+// approved template and a verified number). WhatsApp rows track delivery through WATI.
+export const NOTIFICATION_CHANNELS = ['IN_APP', 'WHATSAPP'];
+export const WHATSAPP_STATUSES = [
+  'PENDING', // waiting to be sent (or to be retried at nextAttemptAt)
+  'SENDING', // claimed by the worker
+  'UNCERTAIN', // the request timed out or WATI answered 5xx: it may or may not have been sent
+  'ACCEPTED', // WATI accepted the request; not yet known to be sent or delivered
+  'SENT',
+  'DELIVERED',
+  'READ',
+  'FAILED',
+  'SKIPPED', // not sent: no verified number, opted out, or WhatsApp switched off
+];
+export const Notification = model(
+  'Notification',
+  new Schema(
+    {
+      // ticket + source record + kind + recipient + channel: dispatching twice creates nothing.
+      dedupeKey: { type: String, required: true },
+      kind: { type: String, required: true },
+      channel: { type: String, enum: NOTIFICATION_CHANNELS, required: true },
+      recipient: { type: ObjectId, ref: 'Employee', required: true },
+      ticket: { type: ObjectId, ref: 'Ticket' },
+      ticketNumber: String,
+      department: String,
+      // IN_APP rows are DELIVERED when created; readAt marks them read.
+      status: { type: String, required: true },
+      readAt: Date,
+      // WhatsApp only.
+      template: String,
+      to: String,
+      attempts: { type: Number, default: 0 },
+      nextAttemptAt: Date,
+      claimedAt: Date,
+      lastAttemptAt: Date,
+      error: String,
+      provider: {
+        broadcastId: String,
+        whatsappMessageId: String,
+        status: String,
+        statusAt: Date,
+        failedCode: String,
+        failedDetail: String,
+      },
+      acceptedAt: Date,
+      deliveredAt: Date,
+      failedAt: Date,
+    },
+    { ...opts, collection: 'notifications' },
+  )
+    .index({ dedupeKey: 1 }, { unique: true })
+    .index({ recipient: 1, channel: 1, createdAt: -1 })
+    .index({ channel: 1, status: 1, nextAttemptAt: 1 })
+    .index({ createdAt: -1 })
+    .index(
+      { 'provider.whatsappMessageId': 1 },
+      { partialFilterExpression: { 'provider.whatsappMessageId': { $type: 'string' } } },
+    ),
+);
+
+// Webhook deliveries already handled, so a repeated callback changes nothing. Kept 30 days.
+export const WebhookEvent = model(
+  'WebhookEvent',
+  new Schema(
+    {
+      _id: String, // hash of the fields that identify the delivery report
+      provider: { type: String, required: true },
+      eventType: String,
+      notification: { type: ObjectId, ref: 'Notification' },
+      // true: applied to a message; false: a status report for no known message; unset: ignored.
+      matched: Boolean,
+      receivedAt: { type: Date, default: Date.now },
+    },
+    { collection: 'webhook_events' },
+  ).index({ receivedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 }),
 );

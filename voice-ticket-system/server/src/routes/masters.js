@@ -26,7 +26,7 @@ import { cleanCategorySla, cleanHours } from '../sla/policy.js';
 
 const PAGE_SIZE = 50;
 const EMPLOYEE_FIELDS =
-  'employeeId name department designation employmentType email phone phoneSource phoneVerified role active deactivatedAt activatedAt lockedUntil source createdAt updatedAt';
+  'employeeId name department designation employmentType email phone phoneSource phoneVerified phoneVerifiedBy whatsappOptOut role active deactivatedAt activatedAt lockedUntil source createdAt updatedAt';
 
 const text = (value, max) => {
   if (value === undefined) return undefined;
@@ -236,9 +236,24 @@ export function masterRoutes({ config, requireAuth }) {
       if (body.phone !== undefined) {
         const phone = normalizeMobile(body.phone);
         if (phone.invalid) throw new HttpError(400, 'Mobile number is not a valid Indian mobile');
-        updates.phone = phone.value;
-        updates.phoneSource = phone.value ? 'ADMIN' : null;
-        updates.phoneVerified = false;
+        if ((phone.value ?? null) !== (employee.phone ?? null)) {
+          updates.phone = phone.value;
+          updates.phoneSource = phone.value ? 'ADMIN' : null;
+          updates.phoneVerified = false;
+          updates.phoneVerifiedBy = null;
+        }
+      }
+      // The admin confirmed with the employee that WhatsApp messages reach this number.
+      const verified = flag(body.phoneVerified, 'phoneVerified');
+      if (
+        verified !== undefined &&
+        !('phoneVerified' in updates) &&
+        verified !== Boolean(employee.phoneVerified)
+      ) {
+        if (verified && !employee.phone)
+          throw new HttpError(400, 'Add a mobile number before marking it verified');
+        updates.phoneVerified = verified;
+        updates.phoneVerifiedBy = verified ? 'ADMIN' : null;
       }
       if (body.email !== undefined) {
         const email = normalizeEmail(body.email);

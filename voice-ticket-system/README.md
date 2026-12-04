@@ -72,6 +72,15 @@ npm run dev:client                # http://localhost:5173 (proxies /api to the s
 - **Restricted categories** (for example payroll): only the receiving department reads the ticket. Other HoDs get "not found"; an admin who is not involved sees the routing data but not the text, messages or files, and can still route it. Restricted tickets stay out of the routing review and corpus.
 - **Every step is an event** with who, when, old and new value and the reason; two people acting at once get "reload and try again" instead of overwriting each other.
 
+## Notifications
+
+- **In-app alerts for everyone:** an **Alerts** tab with the unread count (refreshed each minute and on every page change). HoDs hear about new and reassigned tickets, transfer requests, information added, reopened tickets, SLA warnings and escalations; employees about their ticket reaching a department, questions, replies, work started, resolution and closure; delegated staff about delegations. Nobody is alerted about their own action.
+- **The outbox:** each notifying event or message is marked `PENDING` in the same ticket save. The API writes the alerts straight after the save, and the worker catches anything missed, so an alert is not lost if the API stops in between. Every alert has a unique dedupe key, so a second run writes nothing.
+- **WhatsApp (optional, through WATI):** an admin switches it on and names the approved template for each kind of alert on the **Notifications** page (with a reason, audited). Messages carry only the ticket number, the department ("Helpdesk" for restricted tickets) and a link, never the issue text. They go only to numbers the employee confirmed on **My account** (or an admin marked verified), and not to people who opted out; anyone else is recorded as "not sent" with the reason.
+- **Delivery:** the worker sends with retries (1, 5, 15, 60 minutes; WATI's `Retry-After` is honoured). A timeout or server error is "outcome unknown" and is resent only if WATI reports nothing within 15 minutes. A refused token pauses sending for 10 minutes. WATI's delivery webhooks move a message to sent, delivered, read or failed; repeats are ignored and a late report never moves a message back. Reports never change a ticket.
+- **Admin view:** WhatsApp messages by status, reasons for not sending, in-app read rate, messages accepted but never reported, unknown reports, failed deliveries with **Send again**, and contact health (HoDs and backups without a usable number).
+- A WATI outage only delays WhatsApp messages: submission, the queue and in-app alerts do not depend on it.
+
 ## Master data (admin)
 
 Admins get extra tabs in the app:
@@ -154,11 +163,11 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 ## Milestone boundaries
 
 - Routing is deterministic: keywords and phrases with variants, scored and explained. Anything uncertain (no match, a close call, two problems, sensitive categories, no HoD) reaches the admin triage queue with the reason. New installations start in "suggest only" mode: switch to automatic routing only after the pilot owners have reviewed a sample and agreed the figures. No AI classifier is connected; the adapter interface only suggests.
-- There are no WhatsApp notifications yet. Mobile numbers from HR are stored as unverified.
+- WhatsApp needs the hospital's WATI account, Meta-approved templates using the parameters `ticket_number`, `department` and `link`, and confirmed numbers. Mobile numbers from HR are stored as unverified. Delivery reports need the webhook configured in WATI; WATI does not sign webhooks, so the URL carries a secret token.
 - HR import does not read old `.xls` files; save them as `.xlsx` first. The column mapping must be confirmed against the real HR export.
 - Account activation and password reset use admin-issued one-time codes; there is no SSO, email or SMS reset yet, and no public self-registration.
 - SLA targets are placeholders until each service department agrees real ones. Public holidays are not modelled in working hours.
-- Escalation is recorded on the ticket and shown in the queue; nobody is messaged until the Phase 7 notifications.
+- Escalations and SLA warnings are alerted in the app (and on WhatsApp when templates exist). The WhatsApp pause after a refused token is held in memory by the single worker.
 - Voice needs HTTPS (or localhost). Recordings longer than 30 seconds would need Sarvam's Batch API, which is not used.
 - Voice audio is passed to Sarvam for transcription and is not stored by this application. Sarvam's documentation does not state how long it keeps audio; confirm with the vendor before the pilot. Staff can edit the transcript before submitting. Avoid patient identifiers in tickets.
-- Not yet done: SSO, report pages, notifications. Tamil, English and mixed recognition, `codemix` and keyterms still need the staff test set run and reviewed.
+- Not yet done: SSO, report pages. Tamil, English and mixed recognition, `codemix` and keyterms still need the staff test set run and reviewed.

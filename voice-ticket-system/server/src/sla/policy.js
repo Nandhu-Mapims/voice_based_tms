@@ -23,6 +23,8 @@ export const DEFAULT_SLA_POLICY = Object.freeze({
   autoCloseResolvedAfterDays: null,
   // How long after closing the requester may still reopen a ticket.
   reopenWindowDays: 7,
+  // The department is warned when this share of the resolution target has passed.
+  warnAtPercent: 80,
 });
 
 export async function slaPolicy() {
@@ -95,6 +97,12 @@ export function cleanSlaPolicy(input, base = DEFAULT_SLA_POLICY) {
     if (!(Number.isInteger(days) && days >= 0 && days <= 90))
       throw new HttpError(400, 'The reopen window must be 0–90 days');
     next.reopenWindowDays = days;
+  }
+  if (input.warnAtPercent !== undefined) {
+    const percent = input.warnAtPercent;
+    if (!(Number.isInteger(percent) && percent >= 50 && percent <= 95))
+      throw new HttpError(400, 'The warning must come at 50–95% of the resolution target');
+    next.warnAtPercent = percent;
   }
   return next;
 }

@@ -9,6 +9,7 @@ x-app-env: &app-env
   NODE_ENV: production
   LOG_LEVEL: ${LOG_LEVEL:-info}
   MONGO_URI: mongodb://${MONGO_APP_USER:?Set MONGO_APP_USER}:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD}@mongo:27017/${MONGO_APP_DB:-voice_tickets}
+  APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
 
 services:
   mongo:
@@ -47,6 +48,10 @@ services:
       <<: *app-env
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      WATI_WEBHOOK_TOKEN: ${WATI_WEBHOOK_TOKEN:-}
+      # Needed here too: the API decides which alerts go to WhatsApp (sending is the worker's).
+      WATI_API_URL: ${WATI_API_URL:-}
+      WATI_API_TOKEN: ${WATI_API_TOKEN:-}
       TRUST_PROXY: '1'
     depends_on:
       mongo: { condition: service_healthy }
@@ -65,11 +70,15 @@ services:
     build: { context: ., target: worker }
     image: voice-tickets-worker:staging
     restart: unless-stopped
-    environment: *app-env
+    environment:
+      <<: *app-env
+      WATI_API_URL: ${WATI_API_URL:-}
+      WATI_API_TOKEN: ${WATI_API_TOKEN:-}
     depends_on:
       mongo: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
-    networks: [backend]
+    # backend reaches MongoDB; frontend gives outbound access to WATI.
+    networks: [backend, frontend]
 
   web:
     build: { context: ., target: web }

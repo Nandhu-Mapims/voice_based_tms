@@ -100,6 +100,7 @@ function EmployeeDetail({ api, id, notify, onChanged }) {
         setEmployee(data);
         setForm({
           phone: data.phone ?? '',
+          phoneVerified: Boolean(data.phoneVerified),
           email: data.email ?? '',
           designation: data.designation ?? '',
           role: data.role === 'ADMIN' ? 'ADMIN' : 'EMPLOYEE',
@@ -143,7 +144,15 @@ function EmployeeDetail({ api, id, notify, onChanged }) {
         <dd>
           {employee.phone ?? '—'}
           {employee.phone &&
-            ` (${employee.phoneVerified ? 'verified' : 'not verified'}, from ${employee.phoneSource === 'ADMIN' ? 'admin' : 'HR file'})`}
+            ` (${employee.phoneVerified ? `verified by ${employee.phoneVerifiedBy === 'SELF' ? 'the employee' : 'admin'}` : 'not verified'}, from ${employee.phoneSource === 'ADMIN' ? 'admin' : 'HR file'})`}
+        </dd>
+        <dt>WhatsApp alerts</dt>
+        <dd>
+          {employee.whatsappOptOut
+            ? 'Turned off by the employee'
+            : employee.phone && employee.phoneVerified
+              ? 'Receives them'
+              : 'Not until the number is verified'}
         </dd>
         <dt>Source</dt>
         <dd>
@@ -189,6 +198,15 @@ function EmployeeDetail({ api, id, notify, onChanged }) {
               <option value="EMPLOYEE">Employee (HoD role follows department posts)</option>
               <option value="ADMIN">Admin</option>
             </select>
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.phoneVerified}
+              disabled={!form.phone || form.phone !== (employee.phone ?? '')}
+              onChange={(e) => setForm({ ...form, phoneVerified: e.target.checked })}
+            />
+            Number verified: the employee confirmed WhatsApp messages reach it
           </label>
         </div>
         <button disabled={busy}>Save changes</button>

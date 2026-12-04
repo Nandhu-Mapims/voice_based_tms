@@ -1,12 +1,19 @@
-// Background worker process. It runs the timed SLA jobs (escalation, approved auto-close); Phase 7
-// adds the notification outbox and delivery tracking here, so that ticket submission never waits
-// on a messaging provider.
+// Background worker process. Run exactly one. It
+// - turns the ticket notification outbox into alerts (the API does this straight after a save;
+//   the worker catches anything that was missed)
+// - sends WhatsApp messages through WATI with retries, and reconciles unknown outcomes
+// - runs the timed SLA jobs (warning, escalation, approved auto-close)
+// Ticket submission never waits for any of this.
 import mongoose from 'mongoose';
 import { ConfigError, describeMongoUri, loadConfig, loadEnvFile } from '@vts/shared/config';
 import { createLogger } from '@vts/shared/logger';
+import { ticketHooks } from '../../server/src/models.js';
+import { dispatchPending, dispatchSoon } from '../../server/src/notifications/dispatch.js';
+import { reconcileWhatsapp, sendPending } from '../../server/src/notifications/delivery.js';
 import { runSlaSweep } from '../../server/src/sla/jobs.js';
 
-const SWEEP_EVERY_MS = 60 * 1000;
+const NOTIFY_EVERY_MS = 15 * 1000;
+const SLA_EVERY_MS = 60 * 1000;
 
 loadEnvFile();
 let config;
@@ -20,29 +27,54 @@ try {
 
 const logger = createLogger({ level: config.logLevel, service: 'worker' });
 await mongoose.connect(config.mongo.uri, { autoIndex: false, serverSelectionTimeoutMS: 10000 });
-logger.info({ target: describeMongoUri(config.mongo.uri) }, 'Worker started');
+logger.info(
+  {
+    target: describeMongoUri(config.mongo.uri),
+    whatsapp: Boolean(config.wati.apiUrl && config.wati.token),
+  },
+  'Worker started',
+);
+// Tickets the SLA sweep changes get their alerts at once.
+ticketHooks.afterSave = (ticketId) => dispatchSoon(ticketId, { config, logger });
 
 let stopping = false;
-let running = null;
-async function sweep() {
-  if (stopping) return;
-  running = runSlaSweep({ logger })
-    .catch((error) => logger.error({ err: error, alert: 'sla' }, 'SLA sweep failed'))
-    .finally(() => {
-      running = null;
-    });
-  await running;
+const running = new Set();
+
+/** Runs a job every `ms`, never two runs of the same job at once. */
+function every(ms, name, job) {
+  let busy = false;
+  const run = async () => {
+    if (stopping || busy) return;
+    busy = true;
+    const task = job()
+      .catch((error) => logger.error({ err: error, alert: name }, `${name} job failed`))
+      .finally(() => {
+        busy = false;
+        running.delete(task);
+      });
+    running.add(task);
+    await task;
+  };
+  run();
+  return setInterval(run, ms);
 }
-const timer = setInterval(sweep, SWEEP_EVERY_MS);
-sweep();
+
+const timers = [
+  every(NOTIFY_EVERY_MS, 'notifications', async () => {
+    await dispatchPending({ config });
+    await reconcileWhatsapp({ config });
+    await sendPending({ config, logger });
+  }),
+  every(SLA_EVERY_MS, 'sla', () => runSlaSweep({ logger })),
+];
 
 async function shutdown(signal) {
   if (stopping) return;
   stopping = true;
-  clearInterval(timer);
+  timers.forEach(clearInterval);
   logger.info({ signal }, 'Worker shutting down');
   setTimeout(() => process.exit(1), 10000).unref();
-  await running;
+  await Promise.all(running);
   await mongoose.disconnect();
   process.exit(0);
 }

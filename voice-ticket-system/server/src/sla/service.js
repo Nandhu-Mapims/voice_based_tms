@@ -39,10 +39,20 @@ export function recomputeDue(ticket, context) {
   ticket.set('sla.responseMinutes', responseMinutes);
   ticket.set('sla.resolutionMinutes', resolutionMinutes);
   ticket.set('sla.responseDueAt', addBusinessMinutes(start, responseMinutes, context.hours));
+  const paused = ticket.sla.pausedMinutes ?? 0;
   ticket.set(
     'sla.resolutionDueAt',
-    addBusinessMinutes(start, resolutionMinutes + (ticket.sla.pausedMinutes ?? 0), context.hours),
+    addBusinessMinutes(start, resolutionMinutes + paused, context.hours),
   );
+  const percent = context.policy.warnAtPercent ?? 80;
+  const warnAt = addBusinessMinutes(
+    start,
+    Math.ceil((resolutionMinutes * percent) / 100) + paused,
+    context.hours,
+  );
+  // A later due time (priority lowered, clock paused) earns a fresh warning.
+  if (!ticket.sla.warnAt || warnAt > ticket.sla.warnAt) ticket.set('sla.warnedAt', undefined);
+  ticket.set('sla.warnAt', warnAt);
 }
 
 /** Starts the clocks the first time a department receives the ticket. */

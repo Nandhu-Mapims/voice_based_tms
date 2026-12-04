@@ -100,3 +100,23 @@ test('the Sarvam address can only be moved to HTTPS, or localhost outside produc
     /SARVAM_URL/,
   );
 });
+
+test('WATI needs URL and token together, HTTPS, and a long webhook token', () => {
+  const config = loadConfig({});
+  assert.equal(config.wati.apiUrl, '');
+  assert.equal(config.wati.maxAttempts, 5);
+  assert.throws(() => loadConfig({ WATI_API_URL: 'https://live.wati.example' }), /together/);
+  assert.throws(
+    () => loadConfig({ WATI_API_URL: 'http://live.wati.example', WATI_API_TOKEN: 't' }),
+    /WATI_API_URL/,
+  );
+  assert.throws(() => loadConfig({ WATI_WEBHOOK_TOKEN: 'short' }), /at least 32/);
+  const set = loadConfig({
+    WATI_API_URL: 'https://live.wati.example/123/',
+    WATI_API_TOKEN: 'token',
+    WATI_WEBHOOK_TOKEN: 'w'.repeat(32),
+    APP_PUBLIC_URL: 'https://helpdesk.example/',
+  });
+  assert.equal(set.wati.apiUrl, 'https://live.wati.example/123');
+  assert.equal(set.publicAppUrl, 'https://helpdesk.example');
+});

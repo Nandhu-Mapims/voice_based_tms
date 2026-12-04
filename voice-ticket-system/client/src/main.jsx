@@ -8,6 +8,8 @@ import { NewTicketPage } from './pages/NewTicketPage.jsx';
 import { MyTicketsPage, QueuePage } from './pages/TicketPages.jsx';
 import { TicketDetailPage } from './pages/TicketDetailPage.jsx';
 import { SlaPage } from './admin/SlaPage.jsx';
+import { AlertsPage } from './pages/AlertsPage.jsx';
+import { NotificationsPage } from './admin/NotificationsPage.jsx';
 import { AccountPage } from './pages/AccountPage.jsx';
 import { EmployeesPage } from './admin/EmployeesPage.jsx';
 import { ActivationCodesPage } from './admin/ActivationCodesPage.jsx';
@@ -20,6 +22,7 @@ import { RoutingPage } from './admin/RoutingPage.jsx';
 import './style.css';
 
 const TOKEN_KEY = 'ticket_token';
+const ALERT_POLL_MS = 60 * 1000;
 
 const ADMIN_PAGES = [
   { id: 'employees', label: 'Employees', Page: EmployeesPage },
@@ -28,6 +31,7 @@ const ADMIN_PAGES = [
   { id: 'categories', label: 'Categories', Page: CategoriesPage },
   { id: 'routing', label: 'Routing', Page: RoutingPage },
   { id: 'sla', label: 'SLA', Page: SlaPage },
+  { id: 'notifications', label: 'Notifications', Page: NotificationsPage },
   { id: 'import', label: 'HR import', Page: ImportPage },
   { id: 'exceptions', label: 'Exceptions', Page: ExceptionsPage },
   { id: 'voice', label: 'Voice', Page: VoicePage },
@@ -58,6 +62,8 @@ function App() {
   const [route, setRoute] = useState(currentRoute);
   const [message, setMessage] = useState('');
   const [signInNotice, setSignInNotice] = useState('');
+  const [unread, setUnread] = useState(0);
+  const [alertsVersion, setAlertsVersion] = useState(0);
   const [t, setLanguage] = useLanguage();
 
   const endSession = useCallback((notice = '') => {
@@ -102,6 +108,23 @@ function App() {
       .catch((err) => err.status !== 401 && endSession(err.message));
   }, [api, token, user, endSession]);
 
+  // The unread count: on each page change, when alerts are read, and every minute.
+  useEffect(() => {
+    if (!token || !user) return undefined;
+    let cancelled = false;
+    const load = () =>
+      api
+        .get('/notifications/summary')
+        .then((summary) => !cancelled && setUnread(summary.unread))
+        .catch(() => {});
+    load();
+    const timer = setInterval(load, ALERT_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [api, token, user, route.key, alertsVersion]);
+
   if (!token)
     return route.page === 'activate' ? (
       <ActivatePage t={t} onLanguage={setLanguage} onSignedIn={startSession} />
@@ -117,6 +140,7 @@ function App() {
     { id: 'new', label: t('navNew') },
     { id: 'mine', label: t('navMine') },
     ...(hasQueue ? [{ id: 'queue', label: t('navQueue') }] : []),
+    { id: 'alerts', label: t('navAlerts'), count: unread },
     { id: 'account', label: t('navAccount') },
   ];
   const adminPage = isAdmin && ADMIN_PAGES.find((page) => page.id === route.page);
@@ -126,6 +150,8 @@ function App() {
   if (adminPage) content = <adminPage.Page {...props} />;
   else if (route.page === 'mine') content = <MyTicketsPage {...props} />;
   else if (route.page === 'queue') content = <QueuePage {...props} />;
+  else if (route.page === 'alerts')
+    content = <AlertsPage {...props} onAlertsRead={() => setAlertsVersion((v) => v + 1)} />;
   else if (route.page === 'ticket' && route.param)
     content = <TicketDetailPage {...props} id={route.param} />;
   else if (route.page === 'account') content = <AccountPage {...props} onSession={startSession} />;
@@ -156,8 +182,14 @@ function App() {
             key={item.id}
             href={`#/${item.id}`}
             aria-current={current === item.id ? 'page' : undefined}
+            aria-label={item.count ? t('alertsUnread', { n: item.count }) : undefined}
           >
             {item.label}
+            {item.count > 0 && (
+              <span className="count" aria-hidden="true">
+                {item.count > 99 ? '99+' : item.count}
+              </span>
+            )}
           </a>
         ))}
       </nav>

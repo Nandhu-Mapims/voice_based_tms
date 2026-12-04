@@ -20,6 +20,7 @@ const toForm = (policy) => ({
   hours: initialHours(policy.defaultHours),
   autoClose: policy.autoCloseResolvedAfterDays ? String(policy.autoCloseResolvedAfterDays) : '',
   reopenWindowDays: String(policy.reopenWindowDays),
+  warnAtPercent: String(policy.warnAtPercent),
 });
 
 const fromForm = (form) => ({
@@ -35,6 +36,7 @@ const fromForm = (form) => ({
   defaultHours: hoursValue(form.hoursMode, form.hours),
   autoCloseResolvedAfterDays: form.autoClose === '' ? null : Number(form.autoClose),
   reopenWindowDays: Number(form.reopenWindowDays),
+  warnAtPercent: Number(form.warnAtPercent),
 });
 
 export function SlaPage({ api, notify }) {
@@ -125,6 +127,17 @@ export function SlaPage({ api, notify }) {
           onChange={(mode, hours) => setForm({ ...form, hoursMode: mode, hours })}
         />
         <div className="grid2">
+          <label>
+            Warn the owner when this share of the resolution time is used (%)
+            <input
+              type="number"
+              min="50"
+              max="95"
+              required
+              value={form.warnAtPercent}
+              onChange={(e) => setForm({ ...form, warnAtPercent: e.target.value })}
+            />
+          </label>
           <label>
             Close resolved tickets automatically after (days; blank = never)
             <input

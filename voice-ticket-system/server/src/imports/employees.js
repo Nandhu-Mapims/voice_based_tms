@@ -413,7 +413,11 @@ async function applyPlan(run, plan, actor) {
           $set: {
             ...resolve(fields),
             ...sourceFields,
-            ...(fields.phone && { phoneSource: 'HR_IMPORT', phoneVerified: false }),
+            ...(fields.phone && {
+              phoneSource: 'HR_IMPORT',
+              phoneVerified: false,
+              phoneVerifiedBy: null,
+            }),
           },
           $setOnInsert: { employeeId, role: 'EMPLOYEE', active: true, sessionVersion: 0 },
         },
@@ -431,7 +435,11 @@ async function applyPlan(run, plan, actor) {
             $set: {
               ...resolve(set),
               ...sourceFields,
-              ...(changes.phone && { phoneSource: 'HR_IMPORT', phoneVerified: false }),
+              ...(changes.phone && {
+                phoneSource: 'HR_IMPORT',
+                phoneVerified: false,
+                phoneVerifiedBy: null,
+              }),
             },
           },
         },

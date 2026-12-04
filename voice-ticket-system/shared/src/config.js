@@ -64,22 +64,25 @@ function readTrustProxy(raw, problems) {
 }
 
 const SARVAM_URL = 'https://api.sarvam.ai/speech-to-text';
-// Only for pointing tests at a local stand-in; production always uses Sarvam over HTTPS.
-function readSarvamUrl(raw, isProduction, problems) {
-  if (!raw) return SARVAM_URL;
+// An HTTPS URL; plain http only for a localhost stand-in in tests and development.
+function readServiceUrl(env, name, fallback, isProduction, problems) {
+  const raw = env[name];
+  if (!raw) return fallback;
   let url;
   try {
     url = new URL(raw);
   } catch {
-    problems.push('SARVAM_URL must be a URL');
-    return SARVAM_URL;
+    problems.push(`${name} must be a URL`);
+    return fallback;
   }
   if (url.protocol !== 'https:' && !(url.hostname === 'localhost' && !isProduction)) {
-    problems.push('SARVAM_URL must use https (http only for localhost outside production)');
-    return SARVAM_URL;
+    problems.push(`${name} must use https (http only for localhost outside production)`);
+    return fallback;
   }
-  return url.href;
+  return url.href.replace(/\/$/, '');
 }
+
+const MIN_WEBHOOK_TOKEN_LENGTH = 32;
 
 function readOrigins(raw, problems) {
   const origins = String(raw || '')
@@ -157,7 +160,7 @@ export function loadConfig(env = process.env, { requireJwtSecret = false } = {})
     sarvam: {
       apiKey: env.SARVAM_API_KEY || '',
       model: env.SARVAM_MODEL || 'saaras:v4',
-      url: readSarvamUrl(env.SARVAM_URL, isProduction, problems),
+      url: readServiceUrl(env, 'SARVAM_URL', SARVAM_URL, isProduction, problems),
       // Per attempt; the whole request, retries included, stops at twice this.
       timeoutMs: readInt(env, 'SARVAM_TIMEOUT_MS', 15000, problems, 1000),
       maxAttempts: readInt(env, 'SARVAM_MAX_ATTEMPTS', 3, problems, 1),
@@ -168,7 +171,23 @@ export function loadConfig(env = process.env, { requireJwtSecret = false } = {})
       // For the usage page's cost estimate only (INR per minute of audio, before GST).
       costPerMinute: readNumber(env, 'SARVAM_COST_PER_MINUTE_INR', 0.49, problems, 0),
     },
+    // Links in messages point here (the address staff open the app at).
+    publicAppUrl: readServiceUrl(env, 'APP_PUBLIC_URL', '', isProduction, problems),
+    // WhatsApp through WATI. Without a URL and token only in-app alerts are sent.
+    wati: {
+      // The workspace's REST host, e.g. https://live-mt-server.wati.io (WATI dashboard, API Docs).
+      apiUrl: readServiceUrl(env, 'WATI_API_URL', '', isProduction, problems),
+      token: env.WATI_API_TOKEN || '',
+      // Secret part of the status webhook URL: WATI does not sign its webhooks.
+      webhookToken: env.WATI_WEBHOOK_TOKEN || '',
+      timeoutMs: readInt(env, 'WATI_TIMEOUT_MS', 15000, problems, 1000),
+      maxAttempts: readInt(env, 'WATI_MAX_ATTEMPTS', 5, problems, 1),
+    },
   };
+  if (Boolean(config.wati.apiUrl) !== Boolean(config.wati.token))
+    problems.push('WATI_API_URL and WATI_API_TOKEN must be set together');
+  if (config.wati.webhookToken && config.wati.webhookToken.length < MIN_WEBHOOK_TOKEN_LENGTH)
+    problems.push(`WATI_WEBHOOK_TOKEN must be at least ${MIN_WEBHOOK_TOKEN_LENGTH} characters`);
 
   if (problems.length) throw new ConfigError(problems);
   return deepFreeze(config);

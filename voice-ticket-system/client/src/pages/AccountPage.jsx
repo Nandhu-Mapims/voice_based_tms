@@ -1,5 +1,82 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { errorText } from './common.jsx';
+
+/** The employee's mobile number for WhatsApp alerts: confirm it, or opt out. */
+function WhatsappSettings({ api, t }) {
+  const [prefs, setPrefs] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState({ text: '', error: false });
+
+  useEffect(() => {
+    api
+      .get('/me/notifications')
+      .then(setPrefs)
+      .catch((err) => setResult({ text: errorText(t, err), error: true }));
+  }, [api, t]);
+
+  async function save(body) {
+    setBusy(true);
+    try {
+      const saved = await api.patch('/me/notifications', body);
+      setPrefs({ ...prefs, ...saved });
+      setResult({ text: t('preferencesSaved'), error: false });
+    } catch (err) {
+      setResult({ text: errorText(t, err), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <h3>{t('whatsappTitle')}</h3>
+      <p>{t('whatsappIntro')}</p>
+      {prefs && (
+        <>
+          {!prefs.whatsappAvailable && <p className="notice">{t('whatsappOff')}</p>}
+          {prefs.phone ? (
+            <dl className="facts">
+              <dt>{t('mobileOnRecord')}</dt>
+              <dd>
+                {prefs.phone} ·{' '}
+                {prefs.phoneVerified ? t('numberConfirmed') : t('numberNotConfirmed')}
+              </dd>
+            </dl>
+          ) : (
+            <p>{t('noMobile')}</p>
+          )}
+          {prefs.phone && !prefs.phoneVerified && (
+            <div className="narrow-form">
+              <small id="confirm-number-hint">{t('confirmNumberHint')}</small>
+              <button
+                className="secondary"
+                disabled={busy}
+                aria-describedby="confirm-number-hint"
+                onClick={() => save({ confirmPhone: true })}
+              >
+                {t('confirmNumber')}
+              </button>
+            </div>
+          )}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={prefs.whatsappOptOut}
+              disabled={busy}
+              onChange={(e) => save({ whatsappOptOut: e.target.checked })}
+            />
+            {t('whatsappOptOut')}
+          </label>
+        </>
+      )}
+      {result.text && (
+        <p className={result.error ? 'error' : 'notice'} role={result.error ? 'alert' : 'status'}>
+          {result.text}
+        </p>
+      )}
+    </>
+  );
+}
 
 export function AccountPage({ api, user, t, onSession }) {
   const empty = { currentPassword: '', newPassword: '', confirm: '' };
@@ -82,6 +159,7 @@ export function AccountPage({ api, user, t, onSession }) {
         )}
         <button disabled={busy}>{t('changePassword')}</button>
       </form>
+      <WhatsappSettings api={api} t={t} />
     </section>
   );
 }

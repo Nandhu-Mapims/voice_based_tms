@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository layout
 
-- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phases 1 (foundation), 2 (masters: HR import, departments/HoDs, categories), 3 (sign-in and ticket intake UI), 4 (Sarvam voice integration), 5 (classification and department routing) and 6 (HoD work queue, collaboration and SLA) are done.
+- [Voice_Ticket_Management_Development_Plan.md](Voice_Ticket_Management_Development_Plan.md) is the source of truth for scope, roles, workflow, phases (0–11), and the acceptance gates for each phase. Read the relevant phase before starting a feature. Phases 1 (foundation), 2 (masters: HR import, departments/HoDs, categories), 3 (sign-in and ticket intake UI), 4 (Sarvam voice integration), 5 (classification and department routing), 6 (HoD work queue, collaboration and SLA) and 7 (notifications: in-app alerts and WhatsApp through WATI) are done.
 - `voice-ticket-system/` is the app. All paths below are relative to it unless they start with `.github/`.
 - The Git root is this folder (branch `main`). CI is defined in `.github/workflows/ci.yml` and runs with `voice-ticket-system` as its working directory.
 - `Voice_Ticket_System_Starter.zip` is the original prototype, kept for reference and ignored by Git.
@@ -56,13 +56,15 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
   - `transcription.js` (`POST /transcribe` with a per-employee limit, `GET /transcribe/status`, and admin `/voice/usage`, `/voice/settings` for keyterms, `/voice/resume`)
   - `tickets.js` (intake, lists and queue views, `POST /tickets/:id/actions`, assignees, transfer targets, admin route, attachments)
   - `sla.js` (admin SLA policy)
+  - `notifications.js` (own alerts and `/me/notifications` WhatsApp preferences; admin `/notifications/admin/*`: settings, overview, deliveries with retry, contacts)
+  - `webhooks.js` (`POST /webhooks/wati/:token`, mounted before the global rate limiter with its own; a wrong token is 404, and `redactUrl` keeps the token out of logs)
   - `masters.js` (admin only: employees including access codes and unlock, departments and HoDs, categories, exceptions, audit)
   - `imports.js` (admin only: HR employee import)
 - Throw `HttpError(status, message, code?)` (`http.js`) from route or service code for a safe 4xx; the error handler returns its message, plus `code` when given (the client maps codes such as `NO_SPEECH` or `VOICE_BUSY` to translated text).
 - Error handler: it maps `HttpError`, multer, bad-JSON, oversize, `CastError`, `ValidationError` and duplicate-key errors to 4xx. Anything else becomes a 500, and the error is attached to `res.err` so pino-http logs it once. Responses include `requestId`.
 - `auth.js`: JWTs are HS256, 8 h, with payload `{ sub, sv }`. `requireAuth` reloads the employee and rejects the token if the account is inactive or `sv` no longer matches `Employee.sessionVersion`. Incrementing `sessionVersion` ends all of that user's sessions.
 - `accounts.js` holds sign-in policy: `attemptLogin` (lockout after `LOGIN_LOCKOUT_THRESHOLD` wrong passwords, a dummy bcrypt check for unknown IDs), one-time codes (`issueAccessCode`, `redeemAccessCode`: 8 characters, scrypt-hashed, one live code per employee in `AccessCode`, 5 tries, TTL-deleted), `changePassword` and `unlockAccount`. Every password change goes through `setPassword`, which also bumps `sessionVersion`. There is no email/SMS reset: admins issue codes (plan Phase 3 fallback until SSO or another channel is approved).
-- `models.js`: Mongoose models `Department`, `Employee`, `Category` (unique `code`), `Ticket`, `HodAssignment`, `ImportRun`, and `AuditEvent`.
+- `models.js`: Mongoose models `Department`, `Employee`, `Category` (unique `code`), `Ticket`, `HodAssignment`, `ImportRun`, `AuditEvent`, `Notification` and `WebhookEvent`.
   - **Departments:** one collection holds HR home departments and service departments. Only `receivesTickets: true` departments can have HoDs or categories. `Department.hod` and `backupHod` are the current holders; `HodAssignment` keeps the dated history.
   - **Employees:** `passwordHash` is optional, and an account without one cannot sign in until activated with a code. `failedLogins`/`lockedUntil` drive the lockout. `phone` is stored as `+91XXXXXXXXXX` with `phoneSource` and `phoneVerified`; `source` records the last HR import.
   - Roles are `EMPLOYEE | HOD | ADMIN`. `HOD` is kept in step with HoD posts automatically; admins set only `EMPLOYEE` or `ADMIN`.
@@ -105,7 +107,15 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
   - `workflow.js` (pure): `allowedActions(ticket, relation, policy)` is the action table; the API refuses anything not in it, and the detail returns it as `actions`.
   - `actions.js`: `applyAction` records the event (old/new value, reason), moves the SLA clocks and saves; `recordRoutingExample` skips restricted tickets.
   - `detail.js`: `ticketDetail` shapes the ticket per relation (the requester never gets internal events, messages, files, priority, SLA or routing data; masked admins get no text).
-- `sla/`: `clock.js` (pure business-minute arithmetic in IST, no holidays), `policy.js` (Setting `sla.policy`: targets per priority, default hours, `autoCloseResolvedAfterDays` (null = off), `reopenWindowDays`; `targetsFor` with category overrides), `service.js` (start, respond, pause, resume, recompute, `slaView`, `overdueFilter`) and `jobs.js` (`runSlaSweep`: escalation level 1 on a missed response, level 2 on a missed resolution, once each; auto-close when the policy says so).
+- `notifications/`: alerts and WhatsApp.
+  - The outbox lives in the ticket: a pre-save hook marks new events/messages whose action or kind is in `NOTIFYING_EVENTS`/`NOTIFYING_MESSAGES` with `outbox: 'PENDING'`, so it is written atomically with the ticket. `ticketHooks.afterSave` (set by `createApp` and the worker) calls `dispatchSoon`.
+  - `rules.js` (pure): `alertsFor(record, ticket, people)` decides kind and recipients; the actor is never alerted except for the `RECEIPT`. `WHATSAPP_ONLY` kinds get no in-app row.
+  - `dispatch.js`: `dispatchTicket` writes `Notification` rows (unique `dedupeKey` `ticket:record:kind:recipient:channel`, duplicates ignored), then marks each record `DONE` with a conditional update; `dispatchPending` is the worker's sweep. A WhatsApp row is written only when the setting is on, WATI is configured and the kind has a template; otherwise none. It is `SKIPPED` (`OPTED_OUT`, `NO_NUMBER`, `NUMBER_NOT_VERIFIED`) when the person cannot receive it.
+  - `wati.js` is the only code that calls WATI (V3 `/api/ext/v3/messageTemplates/send`); outcomes `ACCEPTED | RETRY | UNCERTAIN | FAILED` (`auth` on 401/403). A 200 can still fail. `webhookStatus` normalises reports.
+  - `delivery.js`: `sendPending` claims one row at a time (`PENDING→SENDING`), backs off 1/5/15/60 min, pauses 10 min on `auth` (in memory); `reconcileWhatsapp` turns stale claims into `UNCERTAIN` and resends `UNCERTAIN` after 15 min without a report; `applyDeliveryReport` dedupes by a hash in `WebhookEvent` (30-day TTL), matches by `localMessageId` (the Notification id) or `whatsappMessageId`, and only moves status up the rank (`… ACCEPTED < SENT < FAILED < DELIVERED < READ`).
+  - `settings.js`: Setting `notifications.settings` `{ whatsappEnabled, templates: { KIND: name } }`.
+  - Messages carry `ticket_number`, `department` (blank for restricted tickets, sent as "Helpdesk") and `link` (`APP_PUBLIC_URL/#/ticket/<id>`), never issue text. `Employee.phoneVerified`/`phoneVerifiedBy` (`SELF`|`ADMIN`) and `whatsappOptOut` gate WhatsApp; a phone change clears the verification.
+- `sla/`: `clock.js` (pure business-minute arithmetic in IST, no holidays), `policy.js` (Setting `sla.policy`: targets per priority, default hours, `autoCloseResolvedAfterDays` (null = off), `reopenWindowDays`; `targetsFor` with category overrides), `service.js` (start, respond, pause, resume, recompute, `slaView`, `overdueFilter`) and `jobs.js` (`runSlaSweep`: `SLA_WARNING` once at `sla.warnAt` (policy `warnAtPercent` of the resolution time), escalation level 1 on a missed response, level 2 on a missed resolution, once each; auto-close when the policy says so).
 
 **Ticket lifecycle**
 
@@ -124,20 +134,21 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
 - `drafts.js` keeps the unsent ticket in localStorage per employee, with its `clientRequestId`. It survives an expired session and is cleared after a successful submit or an explicit sign-out.
 - `routing.jsx` holds the triage reason texts, priority badge and candidate list shared by the ticket pages and `admin/RoutingPage.jsx`.
 - `style.css` takes every colour from the CSS variables at its top (light theme; `data-theme="dark"` on `<html>` switches to dark, but nothing sets it yet).
+- `#/alerts` (`pages/AlertsPage.jsx`) lists in-app alerts; the shell polls `/notifications/summary` for the tab's unread count. `admin/NotificationsPage.jsx` holds the WhatsApp settings and delivery dashboard; the Account page has the employee's number confirmation and opt-out.
 - `pages/Recorder.jsx` caps recording at 28 s, checks `/transcribe/status` (disabled while voice is paused), offers Tamil, English, auto-detect and mixed (`ta-IN` + Sarvam `codemix`), and always leaves typing available. The draft keeps the transcription ids and texts so the ticket can carry them and the edit percentage.
 - Data loads in `useEffect` keyed on a `version` counter that each page increments to reload.
 - The JWT is kept in `sessionStorage`.
 - It uses the automatic JSX runtime (`vite.config.js`), so files do not import `React`.
 - It calls same-origin `/api`: Vite proxies it in development, and Caddy routes it in staging.
 
-**`worker/`**: runs `runSlaSweep` from `server/src/sla/jobs.js` every minute (the Docker worker image copies `server/src`). Run one instance. The Phase 7 outbox and notifications belong here too.
+**`worker/`**: runs `runSlaSweep` every minute and `dispatchPending`, `reconcileWhatsapp` and `sendPending` every 15 s, importing from `server/src` (the Docker worker image copies it). It sets `ticketHooks.afterSave` too. Run one instance.
 
 **Deployment (`compose.staging.yaml`, `Dockerfile` targets `server | worker | web`)**
 
 - `mongo` is on an internal network and runs `deploy/mongo-init` once, which creates a `readWrite` app user.
 - `migrate` is a one-off job that must succeed before `server` starts.
 - `server` uses `TRUST_PROXY=1` and is health-checked with `/health/ready`.
-- `worker` runs the SLA jobs on the backend network only.
+- `worker` runs the SLA and notification jobs; it is on the frontend network as well for outbound access to WATI. Both `server` and `worker` get `WATI_API_URL`/`WATI_API_TOKEN`; only `server` gets `WATI_WEBHOOK_TOKEN`.
 - `web` is Caddy with the built client. It provides HTTPS, CSP and other headers, routes `/api` to the server, and does not expose `/health`. Only `web` publishes ports.
 
 ## Rules from the plan to preserve when extending
@@ -190,5 +201,6 @@ npm run speech-eval -w server -- speech-samples [--keyterms f] [--compare] [--dr
   - SSO or a self-service reset channel (codes are admin-issued for now)
   - real SLA targets and working hours from each department (placeholders now), public holidays in the clock
   - real hospital examples in the routing corpus and release thresholds agreed with pilot owners; automatic routing stays in `SUGGEST` mode until then
-  - notifications (escalation is only recorded and shown until Phase 7), and reports
+  - reports (Phase 8)
+  - approved WATI templates, confirmed numbers and the webhook in the hospital's WATI account; the WhatsApp pause is in memory in the single worker
 - Rate limits use the in-memory store, which only works with a single API instance.

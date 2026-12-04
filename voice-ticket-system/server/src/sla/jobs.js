@@ -3,7 +3,8 @@
 //   backup HoD); one that missed its resolution target to level 2 (administrators)
 // - a resolved ticket the requester has not answered closes by itself, but only once management
 //   has set the number of days in the SLA policy (off by default)
-// Each change is an event on the ticket. Phase 7 sends the notifications from these events.
+// - a running ticket is flagged once when most of its resolution time has gone (SLA_WARNING)
+// Each change is an event on the ticket; the notification outbox alerts the people concerned.
 import { Ticket } from '../models.js';
 import { slaPolicy } from './policy.js';
 
@@ -67,6 +68,28 @@ export async function escalateOverdue(now = new Date()) {
   return escalated;
 }
 
+/** Warns the department once when most of the resolution time has gone. */
+export async function warnNearDue(now = new Date()) {
+  const tickets = await Ticket.find({
+    status: { $in: RUNNING },
+    'sla.warnAt': { $lte: now },
+    'sla.resolutionDueAt': { $gt: now },
+    'sla.warnedAt': { $exists: false },
+  }).limit(BATCH);
+  let warned = 0;
+  for (const ticket of tickets) {
+    ticket.set('sla.warnedAt', now);
+    ticket.events.push({
+      at: now,
+      action: 'SLA_WARNING',
+      note: 'The resolution target is near',
+      internal: true,
+    });
+    if (await saveQuietly(ticket)) warned += 1;
+  }
+  return warned;
+}
+
 export async function autoCloseResolved(now = new Date(), policy) {
   const days = (policy ?? (await slaPolicy())).autoCloseResolvedAfterDays;
   if (!days) return 0;
@@ -93,8 +116,10 @@ export async function autoCloseResolved(now = new Date(), policy) {
 /** One pass of every timed SLA job. */
 export async function runSlaSweep({ now = new Date(), logger } = {}) {
   const policy = await slaPolicy();
+  const warned = await warnNearDue(now);
   const escalated = await escalateOverdue(now);
   const autoClosed = await autoCloseResolved(now, policy);
-  if (escalated || autoClosed) logger?.info({ escalated, autoClosed }, 'SLA sweep');
-  return { escalated, autoClosed };
+  if (warned || escalated || autoClosed)
+    logger?.info({ warned, escalated, autoClosed }, 'SLA sweep');
+  return { warned, escalated, autoClosed };
 }

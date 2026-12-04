@@ -96,6 +96,8 @@ To restore over the live database, stop the API first (`dc stop server web`). Th
 | `MONGO_APP_PASSWORD`                 | The init script only runs on an empty volume, so change it in MongoDB first: `dc exec mongo sh -c 'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin'`, then `db.getSiblingDB("voice_tickets").changeUserPassword("vts_app", "<new>")`. Then update `.env` and `dc up -d`. |
 | `MONGO_ROOT_PASSWORD`                | Same, with `db.getSiblingDB("admin").changeUserPassword("<root user>", "<new>")`. Then update `.env` and `dc up -d mongo`.                                                                                                                                                                                                        |
 | `SARVAM_API_KEY`                     | Change it in `.env`, then `dc up -d server`.                                                                                                                                                                                                                                                                                      |
+| `WATI_API_TOKEN`                     | Generate a new token in WATI (API Docs), change it in `.env`, then `dc up -d server worker`.                                                                                                                                                                                                                                      |
+| `WATI_WEBHOOK_TOKEN`                 | Change it in `.env`, `dc up -d server`, then update the webhook URL in WATI at once: reports sent to the old URL are refused (404).                                                                                                                                                                                               |
 | An account password (admin included) | `dc run --rm --no-deps -e SET_PASSWORD_EMPLOYEE_ID -e SET_PASSWORD server node src/set-password.js`. That account's existing sessions end.                                                                                                                                                                                        |
 
 ## Voice input (Sarvam)
@@ -116,10 +118,23 @@ To restore over the live database, stop the API first (`dc stop server web`). Th
 ## Work queue and SLA
 
 - **Before the pilot:** each service department agrees its response and resolution targets and its working hours. Enter them on the SLA page (targets per priority, with a reason) and on Departments & HoDs (working hours); category targets go on the Categories page. Mark HR, payroll and similar categories as restricted.
-- **Worker:** the `worker` service runs the SLA sweep every minute. Run one instance only. If it stops, nothing is escalated or auto-closed, but tickets keep working; a failed sweep writes a log line with `"alert":"sla"`. Check it with `dc logs worker`.
-- **Escalation:** a missed response target raises the ticket to level 1 (backup HoD), a missed resolution target to level 2 (administrators), each once, as an internal event. Until Phase 7 notifications, HoDs and admins should check the Overdue and Escalated views daily.
+- **Worker:** the `worker` service runs the SLA sweep every minute (and the notification jobs every 15 seconds). Run one instance only. If it stops, nothing is escalated or auto-closed, but tickets keep working; a failed sweep writes a log line with `"alert":"sla"`. Check it with `dc logs worker`.
+- **Escalation:** a missed response target raises the ticket to level 1 (backup HoD), a missed resolution target to level 2 (administrators), each once, as an internal event. The owner and the backup HoD or admins are alerted; a warning is also sent when most of the resolution time has gone (`warnAtPercent` on the SLA page, 80% by default).
 - **Automatic closure** of resolved tickets stays off until management approves the number of days. Record the approval reference in the reason when switching it on.
 - **Changing a target** applies to tickets as departments receive them, or when their priority or department changes; due times already set are not moved.
+
+## Notifications and WhatsApp (WATI)
+
+- **In-app alerts** need nothing to set up. The API writes them straight after each ticket save; the worker (every 15 seconds) writes any that were missed. A failure writes a log line with `"alert":"notifications"`.
+- **Setting up WhatsApp:**
+  1. In WATI, create utility templates for the alerts you want (for example the receipt, assignment, question for the employee and resolution). Each may use only the parameters `{{ticket_number}}`, `{{department}}` and `{{link}}`; never the issue text, names of patients or HR details. Wait until Meta approves them.
+  2. Set `WATI_API_URL` (the tenant's API endpoint from WATI's API Docs page, including the tenant number if WATI shows one), `WATI_API_TOKEN` and `APP_PUBLIC_URL` (the helpdesk's HTTPS address, used for the link) in `.env`, and `dc up -d server worker`. Both need the WATI settings: the API decides who gets a WhatsApp message, the worker sends it.
+  3. Set `WATI_WEBHOOK_TOKEN` to 32+ random characters (`openssl rand -hex 24`) and configure WATI's webhook for the message status events (sent, delivered, read, failed) to `https://<helpdesk host>/api/webhooks/wati/<WATI_WEBHOOK_TOKEN>`. The token is the only protection (WATI does not sign webhooks) and is removed from request logs.
+  4. On the admin **Notifications** page, name each approved template, switch WhatsApp on and give a reason (audited).
+  5. Ask HoDs and backups to confirm their number on **My account**, or confirm it with them and tick "Number verified" on the Employees page. The Contact health table shows who is still missing.
+- **Monitoring:** WhatsApp problems write log lines with `"alert":"wati"`: a refused token (sending pauses 10 minutes; rotate the token), rejected messages (wrong template name or parameters, or an invalid number) and reports for unknown messages. Check the Notifications page weekly: failed deliveries (fix the cause, then **Send again**), messages accepted but never reported (check the webhook), and contact health.
+- **Limits:** WATI's API answer means "accepted", not "delivered"; only the webhook reports delivery. A request that timed out is resent after 15 minutes without a report, so a rare duplicate message is possible. Webhook deduplication records are kept 30 days.
+- **If WATI is down:** nothing to do. Submission, the queue and in-app alerts keep working; messages wait and are retried, and fail after `WATI_MAX_ATTEMPTS` attempts, when they appear as failed deliveries.
 
 ## Rolling back a release
 

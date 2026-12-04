@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { loadConfig } from '@vts/shared/config';
 import { createLogger } from '@vts/shared/logger';
-import { createApp } from '../src/app.js';
+import { createApp, redactUrl } from '../src/app.js';
 
 function buildApp(env = {}) {
   const config = loadConfig(
@@ -148,4 +148,23 @@ test('malformed JSON and unknown routes get JSON errors', async () => {
     assert.equal(missing.status, 404);
     assert.deepEqual(await missing.json(), { error: 'Not found' });
   });
+});
+
+test('the WATI webhook hides behind its token, and the token never reaches the logs', async () => {
+  const token = 'w'.repeat(40);
+  await withServer(buildApp({ WATI_WEBHOOK_TOKEN: token }), async (base) => {
+    const wrong = await fetch(`${base}/api/webhooks/wati/${'x'.repeat(40)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(wrong.status, 404);
+  });
+  // Without a configured token the webhook does not exist at all.
+  await withServer(buildApp(), async (base) => {
+    const response = await fetch(`${base}/api/webhooks/wati/${token}`, { method: 'POST' });
+    assert.equal(response.status, 404);
+  });
+  assert.equal(redactUrl(`/api/webhooks/wati/${token}?x=1`), '/api/webhooks/wati/[redacted]?x=1');
+  assert.equal(redactUrl('/api/tickets/abc'), '/api/tickets/abc');
 });

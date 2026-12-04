@@ -14,11 +14,19 @@ import { ticketRoutes } from './routes/tickets.js';
 import { masterRoutes } from './routes/masters.js';
 import { importRoutes } from './routes/imports.js';
 import { slaRoutes } from './routes/sla.js';
+import { notificationRoutes } from './routes/notifications.js';
+import { webhookRoutes } from './routes/webhooks.js';
+import { ticketHooks } from './models.js';
+import { dispatchSoon } from './notifications/dispatch.js';
 import { HttpError } from './http.js';
 import { createSpeechService } from './speech/service.js';
 
 const REQUEST_ID_PATTERN = /^[\w.-]{1,64}$/;
 const tooManyRequests = { error: 'Too many requests. Please wait and try again.' };
+
+// The webhook URL carries a secret; it must not reach the logs.
+export const redactUrl = (url) =>
+  String(url).replace(/(\/webhooks\/wati\/)[^/?#]+/, '$1[redacted]');
 
 function requestLogger(logger) {
   return pinoHttp({
@@ -35,7 +43,11 @@ function requestLogger(logger) {
     },
     // Log only what is needed to trace a request; never headers or bodies.
     serializers: {
-      req: (req) => ({ id: req.id, method: req.method, url: req.url }),
+      req: (req) => ({
+        id: req.id,
+        method: req.method,
+        url: redactUrl(req.originalUrl ?? req.url),
+      }),
       res: (res) => ({ statusCode: res.statusCode }),
     },
     customLogLevel: (_req, res, err) =>
@@ -94,6 +106,8 @@ export function createApp({ config, logger, speechClient, routingClassifier }) {
   // An empty CLIENT_ORIGIN means same-origin only (the reverse proxy serves the client and API).
   api.use(cors({ origin: config.clientOrigins.length ? config.clientOrigins : false }));
   api.use(express.json({ limit: '100kb' }));
+  // Before the general limit: WATI's delivery reports come in bursts from a few addresses.
+  api.use(webhookRoutes({ config, logger }));
   api.use(
     rateLimit({
       windowMs: config.rateLimit.windowMs,
@@ -113,6 +127,10 @@ export function createApp({ config, logger, speechClient, routingClassifier }) {
   api.use(masterRoutes({ config, requireAuth }));
   api.use(importRoutes({ requireAuth }));
   api.use(slaRoutes({ requireAuth }));
+  api.use(notificationRoutes({ config, requireAuth }));
+
+  // Alerts for a saved ticket are written straight away; the worker catches anything missed.
+  ticketHooks.afterSave = (ticketId) => dispatchSoon(ticketId, { config, logger });
   api.use((_req, res) => res.status(404).json({ error: 'Not found' }));
   app.use('/api', api);
 
