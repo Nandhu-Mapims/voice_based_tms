@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { formatDate } from '../api.js';
 
+const UNOWNED_TEXT = {
+  TRIAGE_WAITING: 'waiting in triage',
+  NO_OWNER: 'open with no owner',
+  INACTIVE_OWNER: 'owner deactivated',
+  INACTIVE_ASSIGNEE: 'delegate deactivated',
+  TRANSFER_NO_OWNER: 'transfer to a department with no HoD',
+};
+
 function Issue({ title, items, render, ok }) {
   return (
     <div className={items.length ? 'issue warn' : 'issue'}>
@@ -97,6 +105,22 @@ export function ExceptionsPage({ api, notify }) {
       />
 
       <h3>Tickets</h3>
+      <Issue
+        title="Tickets nobody is working on"
+        items={data.unowned.tickets}
+        render={(ticket) => (
+          <>
+            <a href={`#/ticket/${ticket._id}`}>{ticket.number}</a> – {UNOWNED_TEXT[ticket.reason]}
+            {ticket.department && ` (${ticket.department})`}, opened {formatDate(ticket.createdAt)}
+          </>
+        )}
+        ok="Every open ticket has an active owner, and nothing has waited in triage for more than 4 hours."
+      />
+      {data.unowned.total > data.unowned.tickets.length && (
+        <p className="warn">
+          Showing the oldest {data.unowned.tickets.length} of {data.unowned.total}.
+        </p>
+      )}
       <dl className="stats">
         <Count label="In triage" value={data.triageQueue} />
         <Count

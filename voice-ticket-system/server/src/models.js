@@ -314,6 +314,8 @@ const ticketSchema = new Schema(
     resolvedAt: Date,
     closedAt: Date,
     reopenCount: { type: Number, default: 0 },
+    // The requester's optional rating (1–5) and comment when confirming the fix (pilot feedback).
+    feedback: { rating: { type: Number, min: 1, max: 5 }, comment: String, at: Date },
     messages: [messageSchema],
     events: [eventSchema],
   },

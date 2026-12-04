@@ -3,7 +3,7 @@ import globals from 'globals';
 import eslintReact from '@eslint-react/eslint-plugin';
 
 export default [
-  { ignores: ['**/node_modules/**', '**/dist/**'] },
+  { ignores: ['**/node_modules/**', '**/dist/**', 'e2e/report/**', 'e2e/results/**'] },
   js.configs.recommended,
   {
     files: ['**/*.js'],
@@ -16,6 +16,11 @@ export default [
     // mongosh init scripts
     files: ['deploy/mongo-init/**/*.js'],
     languageOptions: { globals: { db: 'readonly', print: 'readonly' } },
+  },
+  {
+    // Playwright: test code runs in Node, page.evaluate callbacks in the browser.
+    files: ['e2e/**/*.{js,mjs}'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
     // Includes rules-of-hooks and exhaustive-deps.

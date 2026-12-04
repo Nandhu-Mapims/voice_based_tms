@@ -152,6 +152,14 @@ export async function ticketDetail(ticket, relation, employee, now = new Date())
         ? { summary: data.resolution.summary, at: data.resolution.at }
         : null,
     reopenCount: data.reopenCount ?? 0,
+    feedback:
+      data.feedback?.at && !masked
+        ? {
+            rating: data.feedback.rating ?? null,
+            comment: data.feedback.comment ?? null,
+            at: data.feedback.at,
+          }
+        : null,
     // The text looked like it held a patient identifier when it was sent.
     privacyFlags: masked ? [] : (data.privacyFlags ?? []),
     closedAt: data.closedAt ?? null,

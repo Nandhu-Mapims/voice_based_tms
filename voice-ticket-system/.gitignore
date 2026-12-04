@@ -10,3 +10,6 @@ deploy/certs/*
 server/speech-samples/*
 !server/speech-samples/README.md
 !server/speech-samples/samples.example.csv
+# Playwright run output.
+e2e/report/
+e2e/results/

@@ -10,6 +10,7 @@ import {
   Ticket,
 } from '../models.js';
 import { DEPARTMENT_OWNER_POPULATE, ownerOf } from '../routing/owner.js';
+import { unownedTickets } from '../tickets/unowned.js';
 
 export const STALE_IMPORT_DAYS = 30;
 
@@ -84,6 +85,7 @@ export async function masterExceptions(now = new Date()) {
     openTicketsWithInactiveOwner,
     openTicketsWithoutOwner,
     triageQueue,
+    unowned: await unownedTickets({ now, limit: 100 }),
     hodRoleWithoutPost,
     employees,
     lastImport: lastImport && {

@@ -2,7 +2,7 @@
 // Skipped unless TEST_MONGO_URI is set (see README). Tests run in order and share state.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { Employee, HodAssignment, ImportRun, Ticket } from '../src/models.js';
+import { AuditEvent, Employee, HodAssignment, ImportRun, Ticket } from '../src/models.js';
 import { csvForm, skipWithoutMongo, startTestApi } from './support.js';
 
 const skip = skipWithoutMongo;
@@ -155,6 +155,43 @@ test('a name change updates the same account', { skip }, async () => {
   assert.equal(afterUpdate.phone, undefined, 'blank cells do not erase data');
   assert.equal((await employee('2001')).active, true);
 });
+
+test(
+  'a transfer to another home department keeps the account, role and session, and is audited',
+  { skip },
+  async () => {
+    const adminHash = (await Employee.findOne({ employeeId: 'ADMIN1' }).select('+passwordHash'))
+      .passwordHash;
+    await Employee.updateOne({ employeeId: '2003' }, { $set: { passwordHash: adminHash } });
+    const meenaToken = await api.login('2003');
+    const before = await employee('2003');
+
+    const { preview, id } = await importCsv(
+      'Emp Code,Employee Name,Dept,Mobile,Status\n2003,Meena T,Information Technology,,Active\n',
+    );
+    assert.equal(preview.summary.update, 1);
+    assert.equal(preview.summary.create, 0);
+    assert.deepEqual(Object.keys(preview.samples.updates[0].changes), ['department']);
+    await commit(id);
+
+    const moved = await employee('2003');
+    assert.equal(String(moved._id), String(before._id), 'same account');
+    assert.equal(String(moved.department), ids.it);
+    assert.equal(moved.role, before.role);
+    assert.equal(moved.sessionVersion, before.sessionVersion);
+    assert.equal(
+      (await api.call('GET', '/me', { token: meenaToken })).status,
+      200,
+      'a transfer does not end the session',
+    );
+    const audit = await AuditEvent.findOne({
+      action: 'EMPLOYEE_UPDATED',
+      entityId: moved._id,
+      importRun: id,
+    }).lean();
+    assert.ok(audit?.changes?.department, 'the department change is in the audit trail');
+  },
+);
 
 test('a service department gets a HoD and backup; tickets route to the HoD', { skip }, async () => {
   const priya = await employee('2001');
@@ -365,7 +402,15 @@ test(
     assert.equal(detail.active, false);
     assert.deepEqual(
       detail.history.map((h) => h.action),
-      ['EMPLOYEE_DEACTIVATED', 'EMPLOYEE_UPDATED', 'EMPLOYEE_UPDATED', 'EMPLOYEE_IMPORTED'],
+      // Newest first: phone (admin), name, back to Nursing, the transfer to IT, then the import.
+      [
+        'EMPLOYEE_DEACTIVATED',
+        'EMPLOYEE_UPDATED',
+        'EMPLOYEE_UPDATED',
+        'EMPLOYEE_UPDATED',
+        'EMPLOYEE_UPDATED',
+        'EMPLOYEE_IMPORTED',
+      ],
     );
   },
 );

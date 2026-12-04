@@ -10,6 +10,7 @@ COPY shared/package.json shared/
 COPY server/package.json server/
 COPY worker/package.json worker/
 COPY client/package.json client/
+COPY e2e/package.json e2e/
 
 FROM base AS server-deps
 RUN npm ci --omit=dev --workspace=server --no-audit --no-fund

@@ -499,6 +499,51 @@ function Timeline({ ticket, t, staff }) {
 }
 
 /** What the requester can do: answer, confirm or reopen, add information, cancel. */
+/** Closing the ticket, with an optional 1–5 rating and comment (pilot feedback). */
+function ConfirmFix({ t, act, busy }) {
+  const [rating, setRating] = useState(null);
+  const [comment, setComment] = useState('');
+  return (
+    <>
+      <fieldset className="rating">
+        <legend>{t('rateService')}</legend>
+        <div className="choices-row">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              type="button"
+              className="chip"
+              aria-pressed={rating === n}
+              aria-label={t('ratingOf', { n })}
+              onClick={() => setRating(rating === n ? null : n)}
+            >
+              {'★'.repeat(n)}
+            </button>
+          ))}
+        </div>
+        <label>
+          {t('ratingComment')}
+          <textarea
+            rows={2}
+            maxLength={500}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+          />
+        </label>
+      </fieldset>
+      <button
+        className="big"
+        disabled={busy}
+        onClick={() =>
+          act('CONFIRM', { rating: rating ?? undefined, text: comment.trim() || undefined })
+        }
+      >
+        {t('confirmFixed')}
+      </button>
+    </>
+  );
+}
+
 function RequesterActions({ ticket, t, act, busy }) {
   const { actions } = ticket;
   const question = [...ticket.messages].reverse().find((m) => m.kind === 'INFO_REQUEST');
@@ -528,9 +573,7 @@ function RequesterActions({ ticket, t, act, busy }) {
           {ticket.autoCloseAt && (
             <p>{t('autoCloseAt', { date: formatDate(ticket.autoCloseAt, t.locale) })}</p>
           )}
-          <button className="big" disabled={busy} onClick={() => act('CONFIRM')}>
-            {t('confirmFixed')}
-          </button>
+          <ConfirmFix t={t} act={act} busy={busy} />
           <details>
             <summary>{t('notFixed')}</summary>
             <TextAction
@@ -787,6 +830,15 @@ export function TicketDetailPage({ api, user, t, id }) {
           <>
             <dt>{t('resolutionLabel')}</dt>
             <dd>{ticket.resolution.summary}</dd>
+          </>
+        )}
+        {ticket.feedback && !isMine && (
+          <>
+            <dt>Employee rating</dt>
+            <dd>
+              {ticket.feedback.rating ? `${ticket.feedback.rating} of 5` : 'No rating'}
+              {ticket.feedback.comment && ` – “${ticket.feedback.comment}”`}
+            </dd>
           </>
         )}
         {ticket.reopenCount > 0 && (

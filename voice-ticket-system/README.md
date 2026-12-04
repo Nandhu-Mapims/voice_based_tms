@@ -10,14 +10,15 @@ Employee records or types issue → Sarvam transcription → employee reviews te
 
 An npm workspace with one lockfile:
 
-| Folder    | What it is                                                                            |
-| --------- | ------------------------------------------------------------------------------------- |
-| `server/` | Express API, migrations, seed files, admin scripts                                    |
-| `client/` | React app (Vite)                                                                      |
-| `worker/` | Background process: alerts and WhatsApp, SLA jobs, retention, queue heartbeat         |
-| `shared/` | Configuration loading/validation and the structured logger, used by server and worker |
-| `deploy/` | Caddy config, the MongoDB first-start script, backup and restore-test scripts         |
-| `docs/`   | Operations runbook, security review, deployment checklist, Phase 9 evidence           |
+| Folder    | What it is                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------- |
+| `server/` | Express API, migrations, seed files, admin scripts                                          |
+| `client/` | React app (Vite)                                                                            |
+| `worker/` | Background process: alerts and WhatsApp, SLA jobs, retention, queue heartbeat               |
+| `shared/` | Configuration loading/validation and the structured logger, used by server and worker       |
+| `e2e/`    | Browser tests (Playwright) against the real API and client, with a stand-in for Sarvam      |
+| `deploy/` | Caddy config, the MongoDB first-start script, backup and restore-test scripts               |
+| `docs/`   | Operations runbook, security review, deployment checklist, UAT, pilot and go-live, evidence |
 
 ## Local development
 
@@ -62,7 +63,7 @@ npm run dev:client                # http://localhost:5173 (proxies /api to the s
 - **Patient details:** the form warns while typing when the text looks like a patient name or record number (UHID, IP/OP number), and the ticket carries a warning for staff.
 - **Report an issue:** record up to 28 seconds (Tamil, English, mixed, or detect automatically) or type. The transcript is editable, and the employee is asked to check names, room numbers and technical words. Guided questions (what, where, when, is the service stopped), an optional photo or PDF, a likely-department hint, and a draft kept on the device until it is sent or the employee signs out.
 - **Duplicate taps** return the same ticket: each draft carries a request ID that the server deduplicates.
-- **Receipt, My tickets, ticket detail** with the department's updates and history. The employee answers questions from the department, adds information, confirms the fix or reopens the ticket with a reason (also within the reopen window after closing), and can cancel an unfinished ticket.
+- **Receipt, My tickets, ticket detail** with the department's updates and history. The employee answers questions from the department, adds information, confirms the fix (with an optional 1–5 rating and comment, which the department sees) or reopens the ticket with a reason (also within the reopen window after closing), and can cancel an unfinished ticket.
 - English and Tamil labels (switch at the top). The Tamil wording needs review by staff before the pilot.
 
 ## Work queue (HoDs, delegated staff, admins)
@@ -102,7 +103,7 @@ Admins get extra tabs in the app:
 - **Categories:** routing keywords and phrases per service department, whether a clear match may be assigned automatically, a starting priority, whether it is restricted, and optional SLA targets.
 - **SLA:** targets per priority, default working hours, automatic closure (off by default) and the reopen window. Changes need a reason and are audited.
 - **Routing:** the routing mode (suggest only, the default, or automatic), thresholds, place words, urgent words and spelling variants; a box to try any text; metrics (share assigned automatically, wrong-owner rate, overrides, agreement with suggestions, time to first assignment); a review sample; and the test corpus with CSV import/export and scoring. Every change publishes a numbered rules version, and each ticket records the version that routed it.
-- **Exceptions:** anything that leaves tickets without an owner: departments without an active HoD or backup, categories without an owner or pointing at an inactive department, inactive HoDs still named, employees without numbers, a stale HR import and rows the last HR file could not use (including duplicate employee IDs).
+- **Exceptions:** anything that leaves tickets without an owner: departments without an active HoD or backup, categories without an owner or pointing at an inactive department, inactive HoDs still named, employees without numbers, a stale HR import and rows the last HR file could not use (including duplicate employee IDs). **Tickets nobody is working on** lists triage tickets older than 4 hours and open tickets with no owner, a deactivated owner or delegate, or a transfer to a department with no HoD (the pilot gate).
 - **Audit:** every master-data, settings and export event with who, when, the changes and the reason, filtered by date, action and record type; CSV or Excel export (audited, with mobile numbers and emails masked).
 - **Settings:** system status (worker heartbeat, alert outbox, WhatsApp queue, and which security features are on); retention for transcription records (default 365 days) and alert/delivery records (default 180 days), which the worker applies hourly; and the version history of the routing settings, SLA policy, notification settings, voice keyterms and retention, each version with its editor, reason and value.
 - **Notifications:** besides WhatsApp templates, the escalation contacts who hear about missed resolution targets (all admins when none are named).
@@ -159,6 +160,22 @@ node --test --test-name-pattern="rate limited" test/app.test.js
 
 Database tests (`server/test/*.integration.test.js`) are skipped unless `TEST_MONGO_URI` points at a MongoDB account that can create and drop databases (CI uses a throwaway service). With the dev container you can use the root account: `mongodb://vts_root:<MONGO_ROOT_PASSWORD>@localhost:27017/?authSource=admin`.
 
+Browser tests (not part of `npm test`; CI runs them in their own job):
+
+```sh
+npx playwright install chromium   # once; or E2E_CHANNEL=msedge / chrome to use an installed browser
+E2E_MONGO_URI=mongodb://127.0.0.1:27117/vts_e2e npm run e2e   # database name must contain "e2e"; it is dropped
+npm run e2e:report -w e2e        # open the last HTML report
+```
+
+They start the API (port 2199), the Vite client (5199) and a Sarvam stand-in (2198) themselves, with a fake microphone. A throwaway MongoDB: `docker run -d --rm --name vts-verify -p 127.0.0.1:27117:27017 mongo:8`.
+
+Recovery drill (MongoDB restart during traffic, worker restart, alert backlog). It restarts the named container, which must publish the URI's port:
+
+```sh
+RECOVERY_MONGO_URI=mongodb://127.0.0.1:27117/vts_recovery RECOVERY_MONGO_CONTAINER=vts-verify npm run recovery-drill -w server
+```
+
 ## Configuration
 
 Every variable is documented in `server/.env.example` (API and scripts), `worker/.env.example`, `client/.env.example`, and `.env.example` (Docker Compose). The API refuses to start with a missing or example `JWT_SECRET` and reports every invalid setting at once.
@@ -178,8 +195,10 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 - [docs/deployment-checklist.md](docs/deployment-checklist.md): the go-live checklist
 - [docs/security.md](docs/security.md): threat review, CSRF design, retention and the open privacy decisions
 - [docs/phase9-evidence.md](docs/phase9-evidence.md): access test report, backup and restore, load test, stuck-queue drill
+- [docs/uat.md](docs/uat.md), [docs/pilot.md](docs/pilot.md), [docs/defect-log.md](docs/defect-log.md), [docs/go-live-decision.md](docs/go-live-decision.md): UAT scenarios and sign-off, pilot plan with the daily misroute review, defect log, go-live gates
+- [docs/phase10-evidence.md](docs/phase10-evidence.md): test coverage matrix for every plan test layer, browser tests, recovery drill
 
-Server scripts (all audited where they change data): `ops-status` (queue health, exit 2 when stuck), `reset-mfa`, `redact-ticket`, `set-password`, and `load-test` (a throwaway database only).
+Server scripts (all audited where they change data): `ops-status` (queue health, exit 2 when stuck), `reset-mfa`, `redact-ticket`, `set-password`, `pilot-report` (Markdown pilot and routing evaluation for a period; exit 2 when a ticket is unowned), and `load-test` and `recovery-drill` (throwaway databases only).
 
 ## Milestone boundaries
 

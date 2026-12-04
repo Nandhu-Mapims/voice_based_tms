@@ -46,11 +46,15 @@ export async function startTestApi({
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api`;
 
-  async function call(method, path, { token, body, form, raw } = {}) {
+  async function call(method, path, { token, body, form, raw, jsonText } = {}) {
     const headers = token ? { Authorization: `Bearer ${token}` } : {};
     let payload;
     if (form) payload = form;
-    else if (body !== undefined) {
+    else if (jsonText !== undefined) {
+      // A body sent as JSON exactly as given, for malformed-input tests.
+      headers['Content-Type'] = 'application/json';
+      payload = jsonText;
+    } else if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       payload = JSON.stringify(body);
     }

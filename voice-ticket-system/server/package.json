@@ -16,6 +16,8 @@
     "ops-status": "node src/ops-status.js",
     "redact-ticket": "node src/redact-ticket.js",
     "load-test": "node load/load-test.js",
+    "recovery-drill": "node load/recovery-drill.js",
+    "pilot-report": "node src/pilot-report.js",
     "speech-eval": "node src/speech-eval.js"
   },
   "dependencies": {

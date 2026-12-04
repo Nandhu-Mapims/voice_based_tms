@@ -9,7 +9,8 @@
     "shared",
     "server",
     "worker",
-    "client"
+    "client",
+    "e2e"
   ],
   "scripts": {
     "dev:server": "npm run dev -w server",
@@ -20,7 +21,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "build": "npm run build -w client",
-    "check": "npm run lint && npm run format:check && npm test && npm run build"
+    "check": "npm run lint && npm run format:check && npm test && npm run build",
+    "e2e": "npm run e2e -w e2e"
   },
   "devDependencies": {
     "@eslint-react/eslint-plugin": "^5.30.8",

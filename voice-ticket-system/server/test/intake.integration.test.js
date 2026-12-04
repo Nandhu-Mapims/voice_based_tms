@@ -245,6 +245,68 @@ test('duplicate taps on submit create one ticket', { skip }, async () => {
   assert.equal(bad.status, 400);
 });
 
+test('malformed intake and action input is refused, never a server error', { skip }, async () => {
+  const valid = { description: 'The monitor in ward 2 flickers all the time' };
+  const intake = [
+    { description: ['The monitor in ward 2 flickers'] },
+    { description: { $gt: '' } },
+    { description: 12345678901 },
+    { description: 'short' },
+    { description: 'x'.repeat(5001) },
+    { ...valid, clientRequestId: { $ne: null } },
+    { ...valid, clientRequestId: 'has spaces in it' },
+    { ...valid, clientRequestId: 'x'.repeat(65) },
+    { ...valid, location: ['Ward 2'] },
+    { ...valid, location: 'x'.repeat(201) },
+    { ...valid, startedWhen: { $in: ['TODAY'] } },
+    { ...valid, serviceStopped: true },
+    { ...valid, source: 'EMAIL' },
+    { ...valid, voice: { transcriptionIds: 'not-a-list' } },
+    { ...valid, voice: { transcriptionIds: [{ $ne: null }] } },
+    { ...valid, voice: { transcriptionIds: Array(50).fill('6566d2f1c8f1a2b3c4d5e6f7') } },
+    { ...valid, voice: { transcriptionIds: [], editedPercent: 150 } },
+    { ...valid, voice: { transcriptionIds: [], editedPercent: '10' } },
+    [valid],
+  ];
+  const before = await Ticket.countDocuments();
+  for (const body of intake) {
+    const reply = await api.call('POST', '/tickets', { token: tokens.anitha, body });
+    assert.equal(reply.status, 400, `${JSON.stringify(body).slice(0, 80)} → ${reply.status}`);
+    assert.ok(reply.data.requestId, 'errors carry the request id');
+  }
+  const notJson = await api.call('POST', '/tickets', {
+    token: tokens.anitha,
+    jsonText: '{"description": "unterminated',
+  });
+  assert.equal(notJson.status, 400);
+  assert.equal(await Ticket.countDocuments(), before, 'nothing was created');
+
+  const actions = [
+    { action: { $ne: 'CANCEL' } },
+    { action: 'DROP_TABLE' },
+    { action: 'CANCEL', note: { text: 'x' } },
+    { action: 'ADD_INFO', note: ['x'] },
+    { action: 'PRIORITY', priority: 'WHENEVER' },
+  ];
+  for (const body of actions) {
+    const reply = await api.call('POST', `/tickets/${ids.ticket}/actions`, {
+      token: tokens.anitha,
+      body,
+    });
+    assert.ok(
+      reply.status >= 400 && reply.status < 500,
+      `${JSON.stringify(body)} → ${reply.status}`,
+    );
+  }
+  for (const id of ['not-an-id', '{"$ne":null}', '000000000000000000000000']) {
+    const reply = await api.call('GET', `/tickets/${encodeURIComponent(id)}`, {
+      token: tokens.anitha,
+    });
+    assert.ok([400, 404].includes(reply.status), `${id} → ${reply.status}`);
+  }
+  assert.equal((await Ticket.findById(ids.ticket).lean()).status, 'ASSIGNED', 'unchanged');
+});
+
 test(
   'the department hint follows the routing rules without creating anything',
   { skip },

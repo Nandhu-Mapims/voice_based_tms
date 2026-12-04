@@ -3,3 +3,5 @@ dist
 package-lock.json
 deploy/Caddyfile
 server/test/fixtures
+e2e/report
+e2e/results

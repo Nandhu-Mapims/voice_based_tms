@@ -1,0 +1,13 @@
+{
+  "name": "voice-ticket-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "e2e:report": "playwright show-report report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}

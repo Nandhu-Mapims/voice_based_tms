@@ -76,7 +76,7 @@ export async function recordRoutingExample(ticket, { department, category, sourc
 /**
  * @param {{ ticket: import('mongoose').Document, relation: object, actor: object,
  *   input: { action: string, text?: string, assigneeId?: string|null, priority?: string,
- *   departmentId?: string, categoryId?: string }, now?: Date }} args
+ *   departmentId?: string, categoryId?: string, rating?: number }, now?: Date }} args
  */
 export async function applyAction({ ticket, relation, actor, input, now = new Date() }) {
   const policy = await slaPolicy();
@@ -163,10 +163,16 @@ export async function applyAction({ ticket, relation, actor, input, now = new Da
       pauseClock(ticket, now);
       break;
 
-    case 'CONFIRM':
+    case 'CONFIRM': {
+      const rating = input.rating ?? null;
+      if (rating !== null && !(Number.isInteger(rating) && rating >= 1 && rating <= 5))
+        throw new HttpError(400, 'The rating must be a whole number from 1 to 5');
+      if (rating !== null || text)
+        ticket.feedback = { rating: rating ?? undefined, comment: text || undefined, at: now };
       ticket.closedAt = now;
       event({ action: 'CLOSED', note: text || undefined, ...moveTo('CLOSED') });
       break;
+    }
 
     case 'REOPEN': {
       let next = 'IN_PROGRESS';
