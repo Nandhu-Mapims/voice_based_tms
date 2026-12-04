@@ -42,11 +42,18 @@ function pendingRecords(ticket) {
   ];
 }
 
-async function peopleFor(ticket, records) {
+async function peopleFor(ticket, records, settings) {
   const needs = (action) => records.some((r) => r.action === action);
+  const contacts = settings.escalationContacts ?? [];
   const [admins, department, target] = await Promise.all([
     records.some((r) => r.action === 'ESCALATED' && r.to === '2')
-      ? Employee.find({ role: 'ADMIN', active: true }).select('_id').lean()
+      ? Employee.find(
+          contacts.length
+            ? { _id: { $in: contacts }, active: true }
+            : { role: 'ADMIN', active: true },
+        )
+          .select('_id')
+          .lean()
       : [],
     ticket.department
       ? Department.findById(ticket.department).select('name backupHod').lean()
@@ -88,10 +95,8 @@ export async function dispatchTicket(ticketId, { config }) {
   const records = pendingRecords(ticket);
   if (!records.length) return 0;
 
-  const [people, settings] = await Promise.all([
-    peopleFor(ticket, records),
-    notificationSettings(),
-  ]);
+  const settings = await notificationSettings();
+  const people = await peopleFor(ticket, records, settings);
   const whatsapp = settings.whatsappEnabled && whatsappConfigured(config);
   const planned = records.map((record) => ({
     record,

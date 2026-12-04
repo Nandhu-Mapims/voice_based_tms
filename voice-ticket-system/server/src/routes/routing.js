@@ -127,7 +127,7 @@ export function routingRoutes({ requireAuth, classifierAvailable = false }) {
       const after = cleanRoutingSettings(req.body?.settings, before);
       const changes = diffFields(before, after, SETTING_FIELDS);
       if (Object.keys(changes).length) {
-        await saveRoutingSettings(after, req.employee._id);
+        await saveRoutingSettings(after, req.employee._id, reason);
         await recordAudit({
           actor: req.employee._id,
           action: 'ROUTING_SETTINGS_UPDATED',

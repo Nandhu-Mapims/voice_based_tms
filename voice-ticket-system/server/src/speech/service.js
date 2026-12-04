@@ -6,6 +6,7 @@ import { HttpError } from '../http.js';
 import { Setting, TranscriptionLog } from '../models.js';
 import { inspectAudio, isMeaningful } from './audio.js';
 import { createSarvamClient, MAX_KEYTERM_LENGTH, MAX_KEYTERMS, SpeechError } from './sarvam.js';
+import { saveSetting } from '../settings/store.js';
 
 const KEYTERMS_SETTING = 'speech.keyterms';
 const KEYTERMS_CACHE_MS = 60_000;
@@ -81,11 +82,7 @@ export function createSpeechService({
   async function setKeyterms(value, actor, reason) {
     const terms = cleanKeyterms(value);
     const before = (await Setting.findById(KEYTERMS_SETTING).lean())?.value ?? [];
-    await Setting.updateOne(
-      { _id: KEYTERMS_SETTING },
-      { $set: { value: terms, updatedBy: actor } },
-      { upsert: true },
-    );
+    await saveSetting(KEYTERMS_SETTING, terms, { actor, reason });
     await recordAudit({
       actor,
       action: 'SPEECH_KEYTERMS_UPDATED',

@@ -5,6 +5,7 @@ import { HttpError } from '../http.js';
 import { Setting } from '../models.js';
 import { PRIORITIES } from '../routing/engine.js';
 import { isValidHours } from './clock.js';
+import { saveSetting } from '../settings/store.js';
 
 const SETTINGS_ID = 'sla.policy';
 const MAX_TARGET_MINUTES = 60 * 24 * 60; // 60 days
@@ -32,12 +33,8 @@ export async function slaPolicy() {
   return { ...structuredClone(DEFAULT_SLA_POLICY), ...(stored?.value ?? {}) };
 }
 
-export async function saveSlaPolicy(policy, actor) {
-  await Setting.updateOne(
-    { _id: SETTINGS_ID },
-    { $set: { value: policy, updatedBy: actor } },
-    { upsert: true },
-  );
+export async function saveSlaPolicy(policy, actor, reason) {
+  await saveSetting(SETTINGS_ID, policy, { actor, reason });
 }
 
 const minutes = (value, name) => {

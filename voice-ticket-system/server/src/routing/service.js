@@ -6,6 +6,7 @@ import { askClassifier } from './classifier.js';
 import { compileRules, routeText } from './engine.js';
 import { DEPARTMENT_OWNER_POPULATE, ownerOf } from './owner.js';
 import { DEFAULT_ROUTING_SETTINGS } from './settings.js';
+import { saveSetting } from '../settings/store.js';
 
 const SETTINGS_ID = 'routing.settings';
 // Reasons where a second opinion can help; the others are policy, not uncertainty.
@@ -16,12 +17,8 @@ export async function routingSettings() {
   return { ...structuredClone(DEFAULT_ROUTING_SETTINGS), ...(stored?.value ?? {}) };
 }
 
-export async function saveRoutingSettings(settings, actor) {
-  await Setting.updateOne(
-    { _id: SETTINGS_ID },
-    { $set: { value: settings, updatedBy: actor } },
-    { upsert: true },
-  );
+export async function saveRoutingSettings(settings, actor, reason) {
+  await saveSetting(SETTINGS_ID, settings, { actor, reason });
 }
 
 /** Active categories with their department and its current owner, in engine form. */

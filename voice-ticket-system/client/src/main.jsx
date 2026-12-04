@@ -9,6 +9,9 @@ import { MyTicketsPage, QueuePage } from './pages/TicketPages.jsx';
 import { TicketDetailPage } from './pages/TicketDetailPage.jsx';
 import { SlaPage } from './admin/SlaPage.jsx';
 import { AlertsPage } from './pages/AlertsPage.jsx';
+import { ReportsPage } from './pages/ReportsPage.jsx';
+import { AuditPage } from './admin/AuditPage.jsx';
+import { SettingsPage } from './admin/SettingsPage.jsx';
 import { NotificationsPage } from './admin/NotificationsPage.jsx';
 import { AccountPage } from './pages/AccountPage.jsx';
 import { EmployeesPage } from './admin/EmployeesPage.jsx';
@@ -35,6 +38,8 @@ const ADMIN_PAGES = [
   { id: 'import', label: 'HR import', Page: ImportPage },
   { id: 'exceptions', label: 'Exceptions', Page: ExceptionsPage },
   { id: 'voice', label: 'Voice', Page: VoicePage },
+  { id: 'audit', label: 'Audit', Page: AuditPage },
+  { id: 'settings', label: 'Settings', Page: SettingsPage },
 ];
 
 /** "#/ticket/abc" → { page: 'ticket', param: 'abc' } */
@@ -140,6 +145,8 @@ function App() {
     { id: 'new', label: t('navNew') },
     { id: 'mine', label: t('navMine') },
     ...(hasQueue ? [{ id: 'queue', label: t('navQueue') }] : []),
+    // The server decides the departments; a HoD role means at least one current post.
+    ...(isAdmin || user.role === 'HOD' ? [{ id: 'reports', label: t('navReports') }] : []),
     { id: 'alerts', label: t('navAlerts'), count: unread },
     { id: 'account', label: t('navAccount') },
   ];
@@ -150,6 +157,8 @@ function App() {
   if (adminPage) content = <adminPage.Page {...props} />;
   else if (route.page === 'mine') content = <MyTicketsPage {...props} />;
   else if (route.page === 'queue') content = <QueuePage {...props} />;
+  else if (route.page === 'reports' && (isAdmin || user.role === 'HOD'))
+    content = <ReportsPage {...props} />;
   else if (route.page === 'alerts')
     content = <AlertsPage {...props} onAlertsRead={() => setAlertsVersion((v) => v + 1)} />;
   else if (route.page === 'ticket' && route.param)

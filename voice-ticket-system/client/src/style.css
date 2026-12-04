@@ -25,6 +25,11 @@
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-on-brand: #ffffff;
+
+  /* Charts (checked with the colour-vision validator for this surface) */
+  --series-opened: #1849ca;
+  --series-closed: #f47230;
+  --chart-grid: #e2e8f0;
 }
 
 /* Optional dark mode: set data-theme="dark" on <html>. */
@@ -45,6 +50,10 @@
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
   --text-on-brand: #ffffff;
+
+  --series-opened: #3b6ef5;
+  --series-closed: #e76624;
+  --chart-grid: #1e293b;
 }
 
 :root {
@@ -871,4 +880,168 @@ label.inline-label select {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Reports */
+.report-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.report-filters .actions {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+  margin: 0 0 22px;
+}
+.tile {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.tile dt {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+.tile dd {
+  margin: 4px 0 0;
+  display: grid;
+}
+.tile strong {
+  font-size: 1.6rem;
+  color: var(--text-primary);
+}
+.tile small {
+  color: var(--text-secondary);
+}
+.chart {
+  margin: 0 0 22px;
+}
+.chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.legend {
+  display: flex;
+  gap: 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  color: var(--text-secondary);
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chart-area {
+  position: relative;
+}
+.chart-area svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  touch-action: pan-y;
+}
+.chart-area svg:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.chart line.grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+.chart line.crosshair {
+  stroke: var(--text-secondary);
+  stroke-width: 1;
+}
+.chart text.axis {
+  fill: var(--text-secondary);
+  font-size: 12px;
+}
+.chart polyline,
+.chart line.series-opened,
+.chart line.series-closed {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.series-opened {
+  stroke: var(--series-opened);
+}
+.series-closed {
+  stroke: var(--series-closed);
+}
+.chart circle.dot {
+  stroke: var(--bg-surface);
+  stroke-width: 2;
+}
+.chart circle.dot.series-opened {
+  fill: var(--series-opened);
+}
+.chart circle.dot.series-closed {
+  fill: var(--series-closed);
+}
+.chart-tooltip {
+  position: absolute;
+  top: 8px;
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.chart-tooltip strong {
+  color: var(--text-primary);
+}
+.tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bars dl {
+  margin: 8px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 40%) 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.bar-row dt {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+.bar-row dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bar {
+  display: block;
+  height: 16px;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  background: var(--series-opened);
+}
+.bar-value {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }

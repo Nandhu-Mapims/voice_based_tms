@@ -7,7 +7,13 @@ import { requireRole } from '../auth.js';
 import { HttpError, wrap } from '../http.js';
 import { cleanSlaPolicy, DEFAULT_SLA_POLICY, saveSlaPolicy, slaPolicy } from '../sla/policy.js';
 
-const POLICY_FIELDS = ['targets', 'defaultHours', 'autoCloseResolvedAfterDays', 'reopenWindowDays'];
+const POLICY_FIELDS = [
+  'targets',
+  'defaultHours',
+  'autoCloseResolvedAfterDays',
+  'reopenWindowDays',
+  'warnAtPercent',
+];
 
 export function slaRoutes({ requireAuth }) {
   const router = express.Router();
@@ -32,7 +38,7 @@ export function slaRoutes({ requireAuth }) {
       const after = cleanSlaPolicy(req.body?.policy, before);
       const changes = diffFields(before, after, POLICY_FIELDS);
       if (Object.keys(changes).length) {
-        await saveSlaPolicy(after, req.employee._id);
+        await saveSlaPolicy(after, req.employee._id, reason);
         await recordAudit({
           actor: req.employee._id,
           action: 'SLA_POLICY_UPDATED',

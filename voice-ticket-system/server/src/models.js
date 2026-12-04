@@ -324,6 +324,8 @@ ticketSchema.index(
   { partialFilterExpression: { 'transfer.status': 'PENDING' } },
 );
 ticketSchema.index({ status: 1, 'sla.resolutionDueAt': 1 });
+// Reports: tickets closed in a period.
+ticketSchema.index({ closedAt: 1 }, { partialFilterExpression: { closedAt: { $type: 'date' } } });
 // The notification outbox (see OUTBOX).
 ticketSchema.index(
   { 'events.outbox': 1 },
@@ -409,7 +411,8 @@ export const AuditEvent = model(
     { collection: 'audit_events' },
   )
     .index({ entity: 1, entityId: 1, at: -1 })
-    .index({ at: -1 }),
+    .index({ at: -1 })
+    .index({ action: 1, at: -1 }),
 );
 
 export const TRANSCRIPTION_OUTCOMES = [
@@ -471,6 +474,22 @@ export const Setting = model(
     },
     { timestamps: true, collection: 'settings' },
   ),
+);
+
+// Every saved version of an admin setting, with who saved it and why (settings/store.js).
+export const SettingVersion = model(
+  'SettingVersion',
+  new Schema(
+    {
+      setting: { type: String, required: true },
+      version: { type: Number, required: true },
+      value: Mixed,
+      editor: { type: ObjectId, ref: 'Employee' },
+      reason: String,
+      at: { type: Date, default: Date.now },
+    },
+    { collection: 'setting_versions' },
+  ).index({ setting: 1, version: -1 }, { unique: true }),
 );
 
 // A numbered snapshot of the routing settings and the active categories' rules. A new version

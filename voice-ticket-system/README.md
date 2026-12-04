@@ -81,6 +81,14 @@ npm run dev:client                # http://localhost:5173 (proxies /api to the s
 - **Admin view:** WhatsApp messages by status, reasons for not sending, in-app read rate, messages accepted but never reported, unknown reports, failed deliveries with **Send again**, and contact health (HoDs and backups without a usable number).
 - A WATI outage only delays WhatsApp messages: submission, the queue and in-app alerts do not depend on it.
 
+## Reports (HoDs and admins)
+
+- **Who sees what:** a HoD sees the departments they head (primary or backup), restricted categories included. An admin sees every department, but tickets in restricted categories (payroll, HR) only for departments the admin also heads; they are left out of every figure, filter list, ticket list and export otherwise.
+- **Filters:** dates (India time, up to 366 days; the last 30 by default), department, category, owner (HoD), priority, status, SLA (met, missed, response or resolution missed, overdue now), source (voice or typed) and location.
+- **Figures:** opened, closed, open now with its age, median first response and resolution (elapsed hours from the department receiving the ticket), SLA missed, reopen rate, transfer rate, routing overrides, top categories, a per-department table and a daily opened/closed chart with a table view. "How these figures are counted" on the page gives the definitions.
+- **Reconciles by construction:** the figures, the ticket list under them and the export all use the same filter, so the counts match the tickets listed.
+- **Exports:** CSV or Excel, at most 5,000 tickets, with ticket number, dates, department, category, priority, status, owner and SLA results. Never the issue text, messages, requester, phone numbers, passwords or audio. Cells that could run as spreadsheet formulas are neutralised. Every export is audited, and each person may export 20 times in 10 minutes.
+
 ## Master data (admin)
 
 Admins get extra tabs in the app:
@@ -91,7 +99,10 @@ Admins get extra tabs in the app:
 - **Categories:** routing keywords and phrases per service department, whether a clear match may be assigned automatically, a starting priority, whether it is restricted, and optional SLA targets.
 - **SLA:** targets per priority, default working hours, automatic closure (off by default) and the reopen window. Changes need a reason and are audited.
 - **Routing:** the routing mode (suggest only, the default, or automatic), thresholds, place words, urgent words and spelling variants; a box to try any text; metrics (share assigned automatically, wrong-owner rate, overrides, agreement with suggestions, time to first assignment); a review sample; and the test corpus with CSV import/export and scoring. Every change publishes a numbered rules version, and each ticket records the version that routed it.
-- **Exceptions:** anything that leaves tickets without an owner.
+- **Exceptions:** anything that leaves tickets without an owner: departments without an active HoD or backup, categories without an owner or pointing at an inactive department, inactive HoDs still named, employees without numbers, a stale HR import and rows the last HR file could not use (including duplicate employee IDs).
+- **Audit:** every master-data, settings and export event with who, when, the changes and the reason, filtered by date, action and record type; CSV or Excel export (audited, with mobile numbers and emails masked).
+- **Settings:** retention for transcription records (default 365 days) and alert/delivery records (default 180 days), which the worker applies hourly; and the version history of the routing settings, SLA policy, notification settings, voice keyterms and retention, each version with its editor, reason and value.
+- **Notifications:** besides WhatsApp templates, the escalation contacts who hear about missed resolution targets (all admins when none are named).
 - **Voice:** Sarvam status, recordings, audio minutes, estimated cost, failures, detected languages, how much staff corrected transcripts, and the keyterms sent to Sarvam.
 
 ## Voice input
@@ -170,4 +181,4 @@ Every variable is documented in `server/.env.example` (API and scripts), `worker
 - Escalations and SLA warnings are alerted in the app (and on WhatsApp when templates exist). The WhatsApp pause after a refused token is held in memory by the single worker.
 - Voice needs HTTPS (or localhost). Recordings longer than 30 seconds would need Sarvam's Batch API, which is not used.
 - Voice audio is passed to Sarvam for transcription and is not stored by this application. Sarvam's documentation does not state how long it keeps audio; confirm with the vendor before the pilot. Staff can edit the transcript before submitting. Avoid patient identifiers in tickets.
-- Not yet done: SSO, report pages. Tamil, English and mixed recognition, `codemix` and keyterms still need the staff test set run and reviewed.
+- Not yet done: SSO. Ticket, attachment and audit retention are kept indefinitely until the Phase 9 privacy decisions. Tamil, English and mixed recognition, `codemix` and keyterms still need the staff test set run and reviewed.

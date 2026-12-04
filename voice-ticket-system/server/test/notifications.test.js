@@ -66,7 +66,11 @@ test('notification settings accept approved template names only', () => {
       { whatsappEnabled: true, templates: { RESOLVED: ' ticket_resolved_v1 ', REPLY: '' } },
       { configured: true },
     ),
-    { whatsappEnabled: true, templates: { RESOLVED: 'ticket_resolved_v1' } },
+    {
+      whatsappEnabled: true,
+      templates: { RESOLVED: 'ticket_resolved_v1' },
+      escalationContacts: [],
+    },
   );
   assert.throws(
     () => cleanNotificationSettings({ whatsappEnabled: false, templates: { NOPE: 'x' } }, {}),

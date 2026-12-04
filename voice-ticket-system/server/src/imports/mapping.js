@@ -203,6 +203,7 @@ export function flagDuplicateIds(records) {
   }
   for (const record of records) {
     const rows = rowsById.get(record.employeeId);
+    if (rows && rows.length > 1) record.duplicate = true;
     if (rows && rows.length > 1)
       record.problems.push(`Employee ID ${record.employeeId} appears on rows ${rows.join(', ')}`);
   }

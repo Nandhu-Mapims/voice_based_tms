@@ -179,6 +179,7 @@ async function planImport(run, mapping, options) {
     rows: records.length,
     valid: valid.length,
     errors: errorRows.length,
+    duplicateRows: records.filter((record) => record.duplicate).length,
     warnings: warningRows.length,
     create: plan.creates.length,
     update: plan.updates.length,

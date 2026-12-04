@@ -14,6 +14,8 @@ import { ticketRoutes } from './routes/tickets.js';
 import { masterRoutes } from './routes/masters.js';
 import { importRoutes } from './routes/imports.js';
 import { slaRoutes } from './routes/sla.js';
+import { reportRoutes } from './routes/reports.js';
+import { settingsRoutes } from './routes/settings.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import { ticketHooks } from './models.js';
@@ -128,6 +130,8 @@ export function createApp({ config, logger, speechClient, routingClassifier }) {
   api.use(importRoutes({ requireAuth }));
   api.use(slaRoutes({ requireAuth }));
   api.use(notificationRoutes({ config, requireAuth }));
+  api.use(reportRoutes({ requireAuth }));
+  api.use(settingsRoutes({ requireAuth }));
 
   // Alerts for a saved ticket are written straight away; the worker catches anything missed.
   ticketHooks.afterSave = (ticketId) => dispatchSoon(ticketId, { config, logger });

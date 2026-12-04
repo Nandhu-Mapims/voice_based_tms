@@ -2,6 +2,7 @@
 // with retry, and contact health (who would miss WhatsApp alerts). In-app alerts always work.
 import { useEffect, useState } from 'react';
 import { formatDate } from '../api.js';
+import { EmployeePicker } from './EmployeePicker.jsx';
 
 const KIND_LABELS = {
   RECEIPT: 'Submission receipt (to the employee)',
@@ -132,6 +133,8 @@ function SettingsForm({ api, overview, notify, onSaved }) {
     whatsappEnabled: overview.settings.whatsappEnabled,
     templates: { ...overview.settings.templates },
   }));
+  // Who hears about level-2 escalations; none named means every admin.
+  const [contacts, setContacts] = useState(overview.escalationContacts ?? []);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -140,7 +143,10 @@ function SettingsForm({ api, overview, notify, onSaved }) {
     setBusy(true);
     notify('');
     try {
-      await api.put('/notifications/admin/settings', { settings: form, reason });
+      await api.put('/notifications/admin/settings', {
+        settings: { ...form, escalationContacts: contacts.map((c) => c._id) },
+        reason,
+      });
       setReason('');
       notify('Notification settings saved.');
       onSaved();
@@ -152,66 +158,106 @@ function SettingsForm({ api, overview, notify, onSaved }) {
   }
 
   return (
-    <form onSubmit={save}>
+    <>
+      <h4>Escalation contacts</h4>
       <p>
-        Name a template only after WATI shows it as approved. Each template must use the parameters{' '}
-        <code>ticket_number</code>, <code>department</code> and <code>link</code>, and nothing from
-        the issue itself. A kind without a template is shown in the app only.
+        A missed resolution target (level 2) alerts the owner and these people. With nobody named,
+        every admin is alerted. A missed response target (level 1) always goes to the
+        department&apos;s backup HoD.
       </p>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={form.whatsappEnabled}
-          disabled={!overview.whatsapp.configured && !form.whatsappEnabled}
-          onChange={(e) => setForm({ ...form, whatsappEnabled: e.target.checked })}
-        />
-        Send WhatsApp messages
-      </label>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Alert</th>
-              <th>Approved WATI template name</th>
-            </tr>
-          </thead>
-          <tbody>
-            {overview.kinds.map(({ kind, whatsappOnly }) => (
-              <tr key={kind}>
-                <td>
-                  {KIND_LABELS[kind] ?? kind}
-                  {whatsappOnly && <small> (WhatsApp only)</small>}
-                </td>
-                <td>
-                  <input
-                    aria-label={`Template for ${KIND_LABELS[kind] ?? kind}`}
-                    pattern="[a-z0-9_]+"
-                    maxLength={512}
-                    value={form.templates[kind] ?? ''}
-                    onChange={(e) =>
-                      setForm({ ...form, templates: { ...form.templates, [kind]: e.target.value } })
-                    }
-                  />
-                </td>
+      {contacts.length ? (
+        <ul>
+          {contacts.map((c) => (
+            <li key={c._id}>
+              {c.name} ({c.employeeId}){c.active === false && ' · inactive'}{' '}
+              <button
+                type="button"
+                className="link"
+                onClick={() => setContacts(contacts.filter((x) => x._id !== c._id))}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>
+          <small>Nobody named: all admins.</small>
+        </p>
+      )}
+      <EmployeePicker
+        api={api}
+        label="Add an escalation contact"
+        onPick={(e) =>
+          !contacts.some((c) => c._id === e._id) &&
+          setContacts([...contacts, { _id: e._id, name: e.name, employeeId: e.employeeId }])
+        }
+      />
+      <h4>WhatsApp</h4>
+      <form onSubmit={save}>
+        <p>
+          Name a template only after WATI shows it as approved. Each template must use the
+          parameters <code>ticket_number</code>, <code>department</code> and <code>link</code>, and
+          nothing from the issue itself. A kind without a template is shown in the app only.
+        </p>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={form.whatsappEnabled}
+            disabled={!overview.whatsapp.configured && !form.whatsappEnabled}
+            onChange={(e) => setForm({ ...form, whatsappEnabled: e.target.checked })}
+          />
+          Send WhatsApp messages
+        </label>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Alert</th>
+                <th>Approved WATI template name</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <label>
-        Reason for the change (recorded in the audit log)
-        <input
-          required
-          minLength={3}
-          maxLength={500}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-        />
-      </label>
-      <div className="actions">
-        <button disabled={busy}>Save notification settings</button>
-      </div>
-    </form>
+            </thead>
+            <tbody>
+              {overview.kinds.map(({ kind, whatsappOnly }) => (
+                <tr key={kind}>
+                  <td>
+                    {KIND_LABELS[kind] ?? kind}
+                    {whatsappOnly && <small> (WhatsApp only)</small>}
+                  </td>
+                  <td>
+                    <input
+                      aria-label={`Template for ${KIND_LABELS[kind] ?? kind}`}
+                      pattern="[a-z0-9_]+"
+                      maxLength={512}
+                      value={form.templates[kind] ?? ''}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          templates: { ...form.templates, [kind]: e.target.value },
+                        })
+                      }
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <label>
+          Reason for the change (recorded in the audit log)
+          <input
+            required
+            minLength={3}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+        <div className="actions">
+          <button disabled={busy}>Save notification settings</button>
+        </div>
+      </form>
+    </>
   );
 }
 

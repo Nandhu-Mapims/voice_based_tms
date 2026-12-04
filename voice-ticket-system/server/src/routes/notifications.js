@@ -178,8 +178,14 @@ export function notificationRoutes({ config, requireAuth }) {
         }),
         WebhookEvent.countDocuments({ matched: false, receivedAt: { $gte: since } }),
       ]);
+      const escalationContacts = await Employee.find({
+        _id: { $in: settings.escalationContacts ?? [] },
+      })
+        .select('employeeId name active')
+        .lean();
       res.json({
         days,
+        escalationContacts,
         kinds: NOTIFICATION_KINDS.map((kind) => ({ kind, whatsappOnly: WHATSAPP_ONLY.has(kind) })),
         settings,
         whatsapp: {
@@ -206,9 +212,21 @@ export function notificationRoutes({ config, requireAuth }) {
       const after = cleanNotificationSettings(req.body?.settings, {
         configured: whatsappConfigured(config),
       });
-      const changes = diffFields(before, after, ['whatsappEnabled', 'templates']);
+      if (after.escalationContacts.length) {
+        const found = await Employee.countDocuments({
+          _id: { $in: after.escalationContacts },
+          active: true,
+        });
+        if (found !== after.escalationContacts.length)
+          throw new HttpError(400, 'Escalation contacts must be active employees');
+      }
+      const changes = diffFields(before, after, [
+        'whatsappEnabled',
+        'templates',
+        'escalationContacts',
+      ]);
       if (Object.keys(changes).length) {
-        await saveNotificationSettings(after, req.employee._id);
+        await saveNotificationSettings(after, req.employee._id, reason);
         await recordAudit({
           actor: req.employee._id,
           action: 'NOTIFICATION_SETTINGS_UPDATED',

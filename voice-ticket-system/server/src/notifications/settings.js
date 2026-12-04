@@ -1,8 +1,10 @@
 // Admin notification settings: whether WhatsApp is on, and the approved WATI template for each
 // alert kind. A kind without a template is in-app only.
+import mongoose from 'mongoose';
 import { HttpError } from '../http.js';
 import { Setting } from '../models.js';
 import { NOTIFICATION_KINDS } from './rules.js';
+import { saveSetting } from '../settings/store.js';
 
 const SETTINGS_ID = 'notifications.settings';
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
@@ -10,19 +12,18 @@ const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
 export const DEFAULT_NOTIFICATION_SETTINGS = Object.freeze({
   whatsappEnabled: false,
   templates: {},
+  // Who hears about level-2 escalations (missed resolution targets). Empty: every admin.
+  escalationContacts: [],
 });
+const MAX_ESCALATION_CONTACTS = 10;
 
 export async function notificationSettings() {
   const stored = await Setting.findById(SETTINGS_ID).lean();
   return { ...structuredClone(DEFAULT_NOTIFICATION_SETTINGS), ...(stored?.value ?? {}) };
 }
 
-export async function saveNotificationSettings(settings, actor) {
-  await Setting.updateOne(
-    { _id: SETTINGS_ID },
-    { $set: { value: settings, updatedBy: actor } },
-    { upsert: true },
-  );
+export async function saveNotificationSettings(settings, actor, reason) {
+  await saveSetting(SETTINGS_ID, settings, { actor, reason });
 }
 
 /** WATI is configured for this process (URL and token present). */
@@ -46,5 +47,16 @@ export function cleanNotificationSettings(input, { configured }) {
     throw new HttpError(400, 'WATI is not configured on the server (WATI_API_URL, WATI_API_TOKEN)');
   if (input.whatsappEnabled && !Object.keys(templates).length)
     throw new HttpError(400, 'Name at least one approved template before switching WhatsApp on');
-  return { whatsappEnabled: input.whatsappEnabled, templates };
+  const contacts = input.escalationContacts ?? [];
+  if (
+    !Array.isArray(contacts) ||
+    contacts.length > MAX_ESCALATION_CONTACTS ||
+    !contacts.every((id) => mongoose.isValidObjectId(id))
+  )
+    throw new HttpError(400, `Escalation contacts: up to ${MAX_ESCALATION_CONTACTS} employees`);
+  return {
+    whatsappEnabled: input.whatsappEnabled,
+    templates,
+    escalationContacts: [...new Set(contacts.map(String))],
+  };
 }

@@ -136,6 +136,13 @@ To restore over the live database, stop the API first (`dc stop server web`). Th
 - **Limits:** WATI's API answer means "accepted", not "delivered"; only the webhook reports delivery. A request that timed out is resent after 15 minutes without a report, so a rare duplicate message is possible. Webhook deduplication records are kept 30 days.
 - **If WATI is down:** nothing to do. Submission, the queue and in-app alerts keep working; messages wait and are retried, and fail after `WATI_MAX_ATTEMPTS` attempts, when they appear as failed deliveries.
 
+## Reports, exports and audit
+
+- **Access:** HoDs see their own departments; admins see all departments except restricted categories of departments they do not head. Grant report access only through HoD posts or the admin role.
+- **Exports** are recorded in the Audit log (`REPORT_EXPORTED`, `AUDIT_EXPORTED`) with the filters and row count. Review them monthly. An exported file leaves the system's access control: store it on the hospital's file server, not on personal devices.
+- **Retention:** set on the admin Settings page (a reason is required and versioned). The worker deletes old transcription records and alert/delivery records hourly and logs the counts. Tickets, attachments and the audit log are not deleted.
+- **Settings history:** every saved version of the routing settings, SLA policy, notification settings, voice keyterms and retention is on the Settings page. To undo a change, re-enter the earlier values with a reason; nothing is rolled back automatically.
+
 ## Rolling back a release
 
 Images are rebuilt from the checked-out commit. To roll back, check out the previous tag and run `dc up -d --build`. Migrations only run forward, so a release whose migration changed data needs the backup taken before deploying.

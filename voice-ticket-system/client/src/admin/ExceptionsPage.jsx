@@ -70,6 +70,14 @@ export function ExceptionsPage({ api, notify }) {
         ok="Every active category has an owner."
       />
       <Issue
+        title="Active categories pointing at an inactive or non-service department"
+        items={data.categoriesOrphaned}
+        render={(c) =>
+          `${c.name} (${c.code}) → ${c.department ? department(c.department) : 'missing department'}`
+        }
+        ok="Every active category belongs to an active service department."
+      />
+      <Issue
         title="Service departments without a backup HoD"
         items={data.departmentsWithoutBackup}
         render={department}
@@ -115,6 +123,15 @@ export function ExceptionsPage({ api, notify }) {
           : 'No HR import has been committed yet.'}
         {data.importIsStale && ' Import a current HR file.'}
       </p>
+      {data.lastImport && (data.lastImport.errorRows > 0 || data.lastImport.duplicateRows > 0) && (
+        <p className="warn">
+          That file had {data.lastImport.errorRows ?? 0} row(s) that could not be imported
+          {data.lastImport.duplicateRows
+            ? `, ${data.lastImport.duplicateRows} of them sharing an employee ID with another row`
+            : ''}
+          . Ask HR to correct the source and import again.
+        </p>
+      )}
     </section>
   );
 }

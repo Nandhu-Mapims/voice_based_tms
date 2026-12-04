@@ -3,6 +3,7 @@
 //   the worker catches anything that was missed)
 // - sends WhatsApp messages through WATI with retries, and reconciles unknown outcomes
 // - runs the timed SLA jobs (warning, escalation, approved auto-close)
+// - deletes transcription logs and notifications older than the retention settings (hourly)
 // Ticket submission never waits for any of this.
 import mongoose from 'mongoose';
 import { ConfigError, describeMongoUri, loadConfig, loadEnvFile } from '@vts/shared/config';
@@ -11,9 +12,11 @@ import { ticketHooks } from '../../server/src/models.js';
 import { dispatchPending, dispatchSoon } from '../../server/src/notifications/dispatch.js';
 import { reconcileWhatsapp, sendPending } from '../../server/src/notifications/delivery.js';
 import { runSlaSweep } from '../../server/src/sla/jobs.js';
+import { applyRetention } from '../../server/src/settings/retention.js';
 
 const NOTIFY_EVERY_MS = 15 * 1000;
 const SLA_EVERY_MS = 60 * 1000;
+const RETENTION_EVERY_MS = 60 * 60 * 1000;
 
 loadEnvFile();
 let config;
@@ -66,6 +69,11 @@ const timers = [
     await sendPending({ config, logger });
   }),
   every(SLA_EVERY_MS, 'sla', () => runSlaSweep({ logger })),
+  every(RETENTION_EVERY_MS, 'retention', async () => {
+    const deleted = await applyRetention();
+    if (deleted.transcriptionLogs || deleted.notifications)
+      logger.info({ deleted }, 'Old records deleted (retention settings)');
+  }),
 ];
 
 async function shutdown(signal) {

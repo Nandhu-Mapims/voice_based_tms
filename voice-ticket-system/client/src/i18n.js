@@ -32,6 +32,7 @@ const en = {
   navMine: 'My tickets',
   navQueue: 'Work queue',
   navAccount: 'My account',
+  navReports: 'Reports',
 
   newTitle: 'Report an issue',
   newIntro: 'Speak or type. Only “What happened?” is required.',
@@ -244,6 +245,7 @@ const ta = {
   navMine: 'என் டிக்கெட்டுகள்',
   navQueue: 'பணி வரிசை',
   navAccount: 'என் கணக்கு',
+  navReports: 'அறிக்கைகள்',
 
   newTitle: 'புகார் அளிக்க',
   newIntro: 'பேசவும் அல்லது தட்டச்சு செய்யவும். “என்ன நடந்தது?” மட்டும் கட்டாயம்.',

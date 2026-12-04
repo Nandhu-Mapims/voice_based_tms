@@ -30,6 +30,10 @@ export async function masterExceptions(now = new Date()) {
   const categories = await Category.find({ active: true })
     .populate({ path: 'department', populate: DEPARTMENT_OWNER_POPULATE })
     .lean();
+  // Pointing at a department that no longer exists, is inactive or does not take tickets.
+  const categoriesOrphaned = categories
+    .filter((c) => !c.department?.active || !c.department.receivesTickets)
+    .map((c) => ({ ...brief(c), department: brief(c.department) }));
   const categoriesWithoutOwner = categories
     .filter((c) => !ownerOf(c.department))
     .map((c) => ({ ...brief(c), department: brief(c.department) }));
@@ -65,7 +69,7 @@ export async function masterExceptions(now = new Date()) {
 
   const lastImport = await ImportRun.findOne({ kind: 'EMPLOYEES', status: 'COMMITTED' })
     .sort({ committedAt: -1 })
-    .select('committedAt fileName')
+    .select('committedAt fileName preview.summary')
     .lean();
   const importAgeDays = lastImport
     ? Math.floor((now - lastImport.committedAt) / (24 * 60 * 60 * 1000))
@@ -76,12 +80,21 @@ export async function masterExceptions(now = new Date()) {
     departmentsWithoutBackup,
     departmentsWithInactiveHod,
     categoriesWithoutOwner,
+    categoriesOrphaned,
     openTicketsWithInactiveOwner,
     openTicketsWithoutOwner,
     triageQueue,
     hodRoleWithoutPost,
     employees,
-    lastImport: lastImport && { ...lastImport, ageDays: importAgeDays },
+    lastImport: lastImport && {
+      _id: lastImport._id,
+      fileName: lastImport.fileName,
+      committedAt: lastImport.committedAt,
+      ageDays: importAgeDays,
+      // Rows the import could not use, and rows sharing an employee ID with another row.
+      errorRows: lastImport.preview?.summary?.errors ?? null,
+      duplicateRows: lastImport.preview?.summary?.duplicateRows ?? null,
+    },
     importIsStale: importAgeDays === null || importAgeDays > STALE_IMPORT_DAYS,
   };
 }

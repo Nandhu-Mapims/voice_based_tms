@@ -255,7 +255,7 @@ test('WhatsApp needs an admin, a reason and approved templates', { skip }, async
   const saved = await ok(
     put({ settings: { whatsappEnabled: true, templates }, reason: 'Templates approved by Meta' }),
   );
-  assert.deepEqual(saved, { whatsappEnabled: true, templates });
+  assert.deepEqual(saved, { whatsappEnabled: true, templates, escalationContacts: [] });
   assert.ok(await AuditEvent.findOne({ action: 'NOTIFICATION_SETTINGS_UPDATED' }));
   const overview = await ok(
     api.call('GET', '/notifications/admin/overview', { token: tokens.ADMIN1 }),
