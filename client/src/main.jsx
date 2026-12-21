@@ -4,7 +4,8 @@ import { createApi } from './api.js';
 import { watchTables } from './tables.js';
 import { clearDraft } from './drafts.js';
 import { storedLanguage, storeLanguage, translator } from './i18n.js';
-import { ChoosePasswordPage, LanguagePicker, LoginPage } from './pages/SignIn.jsx';
+import { LanguagePicker, LoginPage } from './pages/SignIn.jsx';
+import { WelcomePage } from './pages/Welcome.jsx';
 import { NewTicketPage } from './pages/NewTicketPage.jsx';
 import { MyTicketsPage, QueuePage } from './pages/TicketPages.jsx';
 import { TicketDetailPage } from './pages/TicketDetailPage.jsx';
@@ -188,6 +189,11 @@ function App() {
   const onUnauthorized = useCallback(() => endSession(t('sessionExpired')), [endSession, t]);
   const api = useMemo(() => createApi(token, onUnauthorized), [token, onUnauthorized]);
 
+  const skipDetails = () => {
+    sessionStorage.setItem(CONTACT_LATER_KEY, '1');
+    setContactLater(true);
+  };
+
   const startSession = useCallback((newToken, newUser) => {
     sessionStorage.setItem(TOKEN_KEY, newToken);
     setToken(newToken);
@@ -247,16 +253,20 @@ function App() {
         …
       </p>
     );
-  // Signed in with the default password: choosing their own comes before anything else (the server
+  // Signed in with the default password: checking their details and choosing their own comes before
+  // anything else (the server
   // refuses other calls). Admins then set up two-step sign-in.
   if (user.passwordChangeRequired)
     return (
-      <ChoosePasswordPage
+      <WelcomePage
         api={api}
         user={user}
         t={t}
         onLanguage={setLanguage}
-        onSession={startSession}
+        onSession={(newToken, newUser) => {
+          skipDetails(); // they have just been asked
+          startSession(newToken, newUser);
+        }}
         onSignOut={signOut}
       />
     );
@@ -434,15 +444,7 @@ function App() {
       {/* Their details, asked for once per sign-in; "Later" goes straight on, so nobody with an
           urgent problem is held up. */}
       {user.contactNeeded && !contactLater && (
-        <DetailsPopup
-          api={api}
-          user={user}
-          t={t}
-          onDone={() => {
-            sessionStorage.setItem(CONTACT_LATER_KEY, '1');
-            setContactLater(true);
-          }}
-        />
+        <DetailsPopup api={api} user={user} t={t} onDone={skipDetails} />
       )}
     </div>
   );

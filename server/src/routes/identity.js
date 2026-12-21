@@ -61,6 +61,59 @@ export async function publicUser(
   };
 }
 
+const profile = (employee) => ({
+  phone: maskPhone(employee.phone),
+  phoneVerified: Boolean(employee.phoneVerified),
+  email: employee.email ?? null,
+  designation: employee.designation ?? null,
+});
+
+/**
+ * Checks { phone?, confirmPhone?, email?, designation? }: only what is sent changes. confirmPhone
+ * says the number on record is their WhatsApp number.
+ */
+function profileUpdates(employee, body) {
+  if (typeof body !== 'object' || body === null) throw new HttpError(400, 'Details are not valid');
+  const updates = {};
+  if (body.phone !== undefined) {
+    const phone = normalizeMobile(body.phone);
+    if (!phone.value) throw new HttpError(400, 'Enter a 10-digit Indian mobile number');
+    Object.assign(updates, {
+      phone: phone.value,
+      phoneVerified: true,
+      phoneVerifiedBy: 'SELF',
+    });
+    if (phone.value !== employee.phone) updates.phoneSource = 'SELF';
+  } else if (body.confirmPhone === true && employee.phone && !employee.phoneVerified)
+    Object.assign(updates, { phoneVerified: true, phoneVerifiedBy: 'SELF' });
+  if (body.email !== undefined) {
+    const email = normalizeEmail(body.email);
+    if (email.invalid) throw new HttpError(400, 'Email is not valid');
+    updates.email = email.value;
+  }
+  if (body.designation !== undefined) {
+    if (typeof body.designation !== 'string' || body.designation.length > 200)
+      throw new HttpError(400, 'Designation must be text of at most 200 characters');
+    updates.designation = body.designation.trim() || null;
+  }
+  return updates;
+}
+
+async function saveProfile(employee, updates) {
+  const changes = diffFields(employee.toObject(), updates, Object.keys(updates));
+  if (Object.keys(changes).length) {
+    employee.set(updates);
+    await employee.save();
+    await recordAudit({
+      actor: employee._id,
+      action: 'PROFILE_UPDATED',
+      entity: 'Employee',
+      entityId: employee._id,
+      changes,
+    });
+  }
+}
+
 export function identityRoutes({ config, requireAuth, loginLimiters }) {
   const router = express.Router();
   const accounts = config.accounts;
@@ -133,12 +186,15 @@ export function identityRoutes({ config, requireAuth, loginLimiters }) {
     '/auth/change-password',
     requireAuth.password,
     wrap(async (req, res) => {
+      // The first sign-in sends the employee's details with the password.
+      const updates = profileUpdates(req.employee, req.body?.details ?? {});
       const employee = await changePassword({
         employee: req.employee,
         currentPassword: readCredential(req.body?.currentPassword, 200),
         newPassword: readCredential(req.body?.newPassword, 200),
         accounts,
       });
+      await saveProfile(employee, updates);
       res.json(await session(employee, { mfa: req.sessionMfa }));
     }),
   );
@@ -159,59 +215,19 @@ export function identityRoutes({ config, requireAuth, loginLimiters }) {
 
   // The details employees keep up to date themselves. Name and home department are HR's: the
   // department decides whose tickets they see. The number is shown masked (shared computers).
-  const profile = (employee) => ({
-    phone: maskPhone(employee.phone),
-    phoneVerified: Boolean(employee.phoneVerified),
-    email: employee.email ?? null,
-    designation: employee.designation ?? null,
-  });
+  // Readable before they have chosen a password, so the first screen can show HR's details.
   router.get(
     '/me/profile',
-    requireAuth,
+    requireAuth.password,
     wrap(async (req, res) => res.json(profile(req.employee))),
   );
 
-  // { phone?, confirmPhone?, email?, designation? }: only what is sent changes. confirmPhone says
-  // the number on record is their WhatsApp number.
   router.patch(
     '/me/profile',
     requireAuth,
     wrap(async (req, res) => {
       const { employee, body = {} } = req;
-      const updates = {};
-      if (body.phone !== undefined) {
-        const phone = normalizeMobile(body.phone);
-        if (!phone.value) throw new HttpError(400, 'Enter a 10-digit Indian mobile number');
-        Object.assign(updates, {
-          phone: phone.value,
-          phoneVerified: true,
-          phoneVerifiedBy: 'SELF',
-        });
-        if (phone.value !== employee.phone) updates.phoneSource = 'SELF';
-      } else if (body.confirmPhone === true && employee.phone && !employee.phoneVerified)
-        Object.assign(updates, { phoneVerified: true, phoneVerifiedBy: 'SELF' });
-      if (body.email !== undefined) {
-        const email = normalizeEmail(body.email);
-        if (email.invalid) throw new HttpError(400, 'Email is not valid');
-        updates.email = email.value;
-      }
-      if (body.designation !== undefined) {
-        if (typeof body.designation !== 'string' || body.designation.length > 200)
-          throw new HttpError(400, 'Designation must be text of at most 200 characters');
-        updates.designation = body.designation.trim() || null;
-      }
-      const changes = diffFields(employee.toObject(), updates, Object.keys(updates));
-      if (Object.keys(changes).length) {
-        employee.set(updates);
-        await employee.save();
-        await recordAudit({
-          actor: employee._id,
-          action: 'PROFILE_UPDATED',
-          entity: 'Employee',
-          entityId: employee._id,
-          changes,
-        });
-      }
+      await saveProfile(employee, profileUpdates(employee, body));
       res.json(profile(employee));
     }),
   );

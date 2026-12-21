@@ -666,6 +666,118 @@ fieldset small {
 .password-box .icon-button:hover {
   color: var(--text-primary);
 }
+.optional {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.phone-field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.phone-box {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border-input);
+  border-radius: 12px;
+  background: var(--input-bg);
+  overflow: hidden;
+}
+.phone-box:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 4px var(--focus-ring);
+}
+.phone-box > span {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.phone-box input,
+.phone-box input:focus {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.phone-box button {
+  flex: none;
+  min-height: 0;
+  margin-right: 4px;
+  padding: 8px 10px;
+  color: var(--color-primary);
+}
+.welcome-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 14px;
+  background: var(--gradient-brand);
+}
+.welcome-card {
+  width: min(680px, 100%);
+  padding: clamp(20px, 5vw, 40px);
+  border-radius: 24px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+}
+.welcome-card h1 {
+  margin: 18px 0 6px;
+  overflow-wrap: anywhere;
+}
+.welcome-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.welcome-id {
+  display: inline-block;
+  margin: 6px 0 20px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-light);
+  font-size: 0.92rem;
+}
+.welcome-password {
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+.welcome-password legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin-bottom: 12px;
+  font-weight: 700;
+}
+.welcome-password .grid2 {
+  clear: both;
+}
+.rules {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+.rules li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rules .ok {
+  color: var(--color-success);
+}
 .popup {
   width: min(520px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);

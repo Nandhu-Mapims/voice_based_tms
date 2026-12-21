@@ -91,7 +91,19 @@ test(
     const weak = await choosePassword(limited, 'short');
     assert.equal(weak.status, 400);
     assert.match(weak.data.error, /6 to 200/);
-    const same = await choosePassword(limited);
+    // The first screen shows HR's details and sends the corrected ones with the password.
+    assert.equal((await api.call('GET', '/me/profile', { token: limited })).status, 200);
+    const patched = await api.call('PATCH', '/me/profile', { token: limited, body: {} });
+    assert.equal(patched.status, 403, 'nothing changes before they have a password');
+    const first1 = (details) =>
+      api.call('POST', '/auth/change-password', {
+        token: limited,
+        body: { newPassword: NEW_PASSWORD, details },
+      });
+    assert.equal((await first1({ phone: '12' })).status, 400);
+    assert.equal((await api.call('GET', '/me', { token: limited })).status, 200, 'not changed yet');
+    const same = await first1({ designation: 'Ward clerk' });
+    assert.equal(same.data.user.designation, 'Ward clerk');
     assert.equal(same.status, 200, JSON.stringify(same.data));
     tokens.anitha = same.data.token;
     assert.equal(same.data.user.passwordChangeRequired, false);

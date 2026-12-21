@@ -1,5 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { errorText } from './common.jsx';
+
+export const emptyProfile = { phone: null, email: null, designation: null };
+
+/** Form values for a profile. `phone: null` keeps the number on record (it is shown masked). */
+export const profileForm = (profile) => ({
+  phone: profile.phone ? null : '',
+  email: profile.email ?? '',
+  designation: profile.designation ?? '',
+});
+
+/** What to send. With `confirm`, keeping the number on record says it is their WhatsApp number. */
+export function profileBody({ phone, ...rest }, { confirm }) {
+  if (phone?.trim()) return { ...rest, phone };
+  return phone === null && confirm ? { ...rest, confirmPhone: true } : rest;
+}
 
 /** Loads and saves the details an employee keeps up to date themselves. */
 function useProfile({ api, t, onSaved, confirmOnRecord = false }) {
@@ -9,7 +24,7 @@ function useProfile({ api, t, onSaved, confirmOnRecord = false }) {
   const [result, setResult] = useState({ text: '', error: false });
   const show = (profile) => {
     setSaved(profile);
-    setForm({ phone: '', email: profile.email ?? '', designation: profile.designation ?? '' });
+    setForm(profileForm(profile));
   };
 
   useEffect(() => {
@@ -23,11 +38,7 @@ function useProfile({ api, t, onSaved, confirmOnRecord = false }) {
     event.preventDefault();
     setBusy(true);
     try {
-      // The number on record is shown masked, so an empty box means "keep it".
-      const { phone, ...rest } = form;
-      const body = phone.trim()
-        ? form
-        : { ...rest, ...(confirmOnRecord && { confirmPhone: true }) };
+      const body = profileBody(form, { confirm: confirmOnRecord });
       show(await api.patch('/me/profile', body));
       setResult({ text: t('preferencesSaved'), error: false });
       onSaved();
@@ -40,44 +51,72 @@ function useProfile({ api, t, onSaved, confirmOnRecord = false }) {
   return { saved, form, setForm, busy, result, submit };
 }
 
-function ProfileFields({ t, saved, form, setForm, phoneHint, phoneRequired }) {
-  const set = (field) => (e) => setForm({ ...form, [field]: e.target.value });
+/** The number on record (from the HR file) with "Change", or an empty box. */
+function PhoneField({ t, saved, value, onChange, required }) {
+  const id = useId();
+  const kept = value === null;
   return (
-    <>
-      <label>
-        {t('whatsappNumber')}
+    <div className="phone-field">
+      <label htmlFor={id}>
+        <span>
+          {t('whatsappNumber')} {!required && <span className="optional">{t('optional')}</span>}
+        </span>
+      </label>
+      <div className="phone-box">
+        {!kept && <span aria-hidden="true">+91</span>}
         <input
+          id={id}
+          key={kept ? 'kept' : 'typed'}
           type="tel"
           inputMode="tel"
           autoComplete="tel-national"
           maxLength="20"
+          required={required}
+          readOnly={kept}
+          autoFocus={!kept && Boolean(saved.phone)}
           placeholder={t('mobilePlaceholder')}
-          required={phoneRequired && !saved.phone}
-          aria-describedby={saved.phone ? 'profile-phone-hint' : undefined}
-          value={form.phone}
-          onChange={set('phone')}
+          value={kept ? saved.phone : value}
+          onChange={(e) => onChange(e.target.value)}
         />
-      </label>
-      {saved.phone && <small id="profile-phone-hint">{t(phoneHint, { phone: saved.phone })}</small>}
-      <label>
-        {t('emailOptional')}
-        <input
-          type="email"
-          autoComplete="email"
-          maxLength="200"
-          value={form.email}
-          onChange={set('email')}
-        />
-      </label>
+        {saved.phone && (
+          <button type="button" className="ghost" onClick={() => onChange(kept ? '' : null)}>
+            {kept ? t('change') : t('cancel')}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ProfileFields({ t, saved, form, setForm, phoneRequired = false }) {
+  const set = (field) => (e) => setForm({ ...form, [field]: e.target.value });
+  return (
+    <>
       <label>
         {t('designation')}
-        <input
-          maxLength="200"
-          required={phoneRequired}
-          value={form.designation}
-          onChange={set('designation')}
-        />
+        <input maxLength="200" required value={form.designation} onChange={set('designation')} />
       </label>
+      <div className="grid2">
+        <PhoneField
+          t={t}
+          saved={saved}
+          required={phoneRequired}
+          value={form.phone}
+          onChange={(phone) => setForm({ ...form, phone })}
+        />
+        <label>
+          <span>
+            {t('email')} <span className="optional">{t('optional')}</span>
+          </span>
+          <input
+            type="email"
+            autoComplete="email"
+            maxLength="200"
+            value={form.email}
+            onChange={set('email')}
+          />
+        </label>
+      </div>
     </>
   );
 }
@@ -119,9 +158,7 @@ export function DetailsPopup({ api, user, t, onDone }) {
         <dd>{user.department ?? '—'}</dd>
       </dl>
       <form onSubmit={profile.submit}>
-        {profile.form && (
-          <ProfileFields t={t} {...profile} phoneHint="confirmOnRecordHint" phoneRequired />
-        )}
+        {profile.form && <ProfileFields t={t} {...profile} phoneRequired />}
         <Result result={profile.result} />
         <div className="popup-actions">
           <button type="button" className="ghost" onClick={onDone}>
@@ -143,7 +180,7 @@ export function ProfileForm({ api, t, onSaved }) {
       <p>{t('yourDetailsIntro')}</p>
       {profile.form && (
         <form onSubmit={profile.submit} className="narrow-form">
-          <ProfileFields t={t} {...profile} phoneHint="keepNumberHint" />
+          <ProfileFields t={t} {...profile} />
           <button disabled={profile.busy}>{t('saveDetails')}</button>
         </form>
       )}

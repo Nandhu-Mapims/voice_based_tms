@@ -57,7 +57,13 @@ export default async function globalSetup() {
     { $set: { phone: '+919000000000', phoneVerified: true, phoneVerifiedBy: 'SELF' } },
   );
   // Just imported: on the default password, and one with a number from the HR file.
-  await Employee.create({ employeeId: 'E2E-NEW1', name: 'New Joiner' });
+  await Employee.create({
+    employeeId: 'E2E-NEW1',
+    name: 'New Joiner',
+    designation: 'Technician',
+    phone: '+919111111111',
+    phoneSource: 'HR_IMPORT',
+  });
   await Employee.create({
     employeeId: 'E2E-NEW2',
     name: 'New Nurse',

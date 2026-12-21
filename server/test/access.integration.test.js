@@ -12,10 +12,11 @@ import { skipWithoutMongo as skip, startTestApi } from './support.js';
 /** Routes anyone may call: sign-in steps and the WATI webhook (its own secret token). */
 const PUBLIC = new Set(['POST /auth/login', 'POST /auth/mfa', 'POST /webhooks/wati/:token']);
 /** What a session signed in with the default password may do: see who it is, choose a password. */
-const PASSWORD_CHANGE = new Set(['GET /me', 'POST /auth/change-password']);
+const PASSWORD_CHANGE = new Set(['GET /me', 'GET /me/profile', 'POST /auth/change-password']);
 /** What an admin without the second step may still do: see who they are and set it up. */
 const MFA_SETUP = new Set([
   'GET /me',
+  'GET /me/profile',
   'POST /auth/change-password',
   'POST /auth/mfa/setup',
   'POST /auth/mfa/enable',
