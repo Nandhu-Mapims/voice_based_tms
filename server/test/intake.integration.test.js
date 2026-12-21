@@ -115,6 +115,45 @@ test(
 );
 
 test(
+  'an employee keeps their own number, email and designation up to date, but not name or department',
+  { skip },
+  async () => {
+    const token = tokens.anitha;
+    const patch = (body) => api.call('PATCH', '/me/profile', { token, body });
+    assert.equal((await api.call('GET', '/me', { token })).data.contactNeeded, true);
+    for (const body of [{ phone: '123' }, { phone: '' }, { email: 'x' }, { designation: 5 }])
+      assert.equal((await patch(body)).status, 400, JSON.stringify(body));
+
+    const before = await Employee.findById(ids.anitha).lean();
+    const saved = await patch({
+      phone: '98765 43210',
+      email: 'Anitha@Example.org',
+      designation: ' Staff nurse ',
+      name: 'Someone Else',
+      department: null,
+      role: 'ADMIN',
+    });
+    assert.deepEqual(saved.data, {
+      phone: '+91 ••••• •3210',
+      phoneVerified: true,
+      email: 'anitha@example.org',
+      designation: 'Staff nurse',
+    });
+    const after = await Employee.findById(ids.anitha).lean();
+    assert.deepEqual(
+      [after.phone, after.phoneSource, after.phoneVerifiedBy],
+      ['+919876543210', 'SELF', 'SELF'],
+    );
+    assert.deepEqual(
+      [after.name, String(after.department), after.role],
+      [before.name, String(before.department), before.role],
+    );
+    assert.equal((await api.call('GET', '/me', { token })).data.contactNeeded, false);
+    assert.ok(await AuditEvent.findOne({ entityId: ids.anitha, action: 'PROFILE_UPDATED' }));
+  },
+);
+
+test(
   'an admin resets a forgotten password to the default; old sessions end',
   { skip },
   async () => {

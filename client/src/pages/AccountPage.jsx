@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { errorText } from './common.jsx';
+import { ProfileForm } from './Profile.jsx';
 import { TwoStepSettings } from './TwoStep.jsx';
 
 /** The employee's mobile number for WhatsApp alerts: confirm it, or opt out. */
-function WhatsappSettings({ api, t }) {
+function WhatsappSettings({ api, t, version }) {
   const [prefs, setPrefs] = useState(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState({ text: '', error: false });
@@ -13,7 +14,7 @@ function WhatsappSettings({ api, t }) {
       .get('/me/notifications')
       .then(setPrefs)
       .catch((err) => setResult({ text: errorText(t, err), error: true }));
-  }, [api, t]);
+  }, [api, t, version]);
 
   async function save(body) {
     setBusy(true);
@@ -84,6 +85,7 @@ export function AccountPage({ api, user, t, onSession }) {
   const [form, setForm] = useState(empty);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState({ text: '', error: false });
+  const [profileVersion, setProfileVersion] = useState(0);
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value });
 
   async function submit(event) {
@@ -117,6 +119,7 @@ export function AccountPage({ api, user, t, onSession }) {
         <dt>{t('homeDepartment')}</dt>
         <dd>{user.department ?? '—'}</dd>
       </dl>
+      <ProfileForm api={api} t={t} onSaved={() => setProfileVersion((v) => v + 1)} />
       <h3>{t('changePassword')}</h3>
       <form onSubmit={submit} className="narrow-form">
         <label>
@@ -165,7 +168,7 @@ export function AccountPage({ api, user, t, onSession }) {
       {(user.mfa?.enabled || user.mfa?.required) && (
         <TwoStepSettings api={api} user={user} t={t} onSession={onSession} />
       )}
-      <WhatsappSettings api={api} t={t} />
+      <WhatsappSettings api={api} t={t} version={profileVersion} />
     </section>
   );
 }

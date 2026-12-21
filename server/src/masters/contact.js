@@ -10,6 +10,10 @@ export function normalizeMobile(raw) {
   return match ? { value: `+91${match[1]}` } : { value: null, invalid: true };
 }
 
+/** For showing a number back: +91 ••••• •3210 */
+export const maskPhone = (phone) =>
+  phone ? `${phone.slice(0, 3)} ••••• •${phone.slice(-4)}` : null;
+
 /** @returns {{ value: string | null, invalid?: boolean }} */
 export function normalizeEmail(raw) {
   const value = String(raw ?? '')

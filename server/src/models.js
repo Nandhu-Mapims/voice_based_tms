@@ -51,7 +51,7 @@ export const Employee = model(
       // Stored as +91XXXXXXXXXX. Not verified until a verification flow confirms it (Phase 7);
       // an HR file is not proof that a number reaches the employee.
       phone: String,
-      phoneSource: { type: String, enum: ['HR_IMPORT', 'ADMIN'] },
+      phoneSource: { type: String, enum: ['HR_IMPORT', 'ADMIN', 'SELF'] },
       phoneVerified: { type: Boolean, default: false },
       // Who confirmed the number: the employee on the Account page, or an admin.
       phoneVerifiedBy: { type: String, enum: ['SELF', 'ADMIN', null] },

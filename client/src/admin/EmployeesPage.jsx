@@ -166,7 +166,7 @@ function EmployeeDetail({ api, id, notify, onChanged }) {
         <dd>
           {employee.phone ?? '—'}
           {employee.phone &&
-            ` (${employee.phoneVerified ? `verified by ${employee.phoneVerifiedBy === 'SELF' ? 'the employee' : 'admin'}` : 'not verified'}, from ${employee.phoneSource === 'ADMIN' ? 'admin' : 'HR file'})`}
+            ` (${employee.phoneVerified ? `verified by ${employee.phoneVerifiedBy === 'SELF' ? 'the employee' : 'admin'}` : 'not verified'}, from ${{ ADMIN: 'admin', SELF: 'the employee' }[employee.phoneSource] ?? 'HR file'})`}
         </dd>
         <dt>WhatsApp alerts</dt>
         <dd>

@@ -25,7 +25,7 @@ export function LanguagePicker({ t, onChange }) {
   );
 }
 
-function SignInFrame({ t, onLanguage, title, intro, notice, children }) {
+export function SignInFrame({ t, onLanguage, title, intro, notice, children }) {
   return (
     <div className="login-page">
       <aside className="login-hero">

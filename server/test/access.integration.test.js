@@ -43,6 +43,8 @@ const EMPLOYEE = new Set([
   'POST /notifications/read',
   'GET /me/notifications',
   'PATCH /me/notifications',
+  'GET /me/profile',
+  'PATCH /me/profile',
 ]);
 
 export function listRoutes(app) {

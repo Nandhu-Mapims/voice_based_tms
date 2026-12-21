@@ -3,7 +3,7 @@
 // Rules (plan, Phase 2):
 // - Employees are matched on employee ID; a changed name never creates a second account.
 // - Imports never change role, password, sessions or the account's _id.
-// - A blank cell never erases an existing value. A phone entered by an admin is not overwritten.
+// - A blank cell never erases an existing value. A phone entered by an admin or the employee is not overwritten.
 // - Rows with problems are skipped and listed; the rest can still be imported.
 // - Employees absent from the file are deactivated only when the admin asks for it, and only if
 //   they came from an earlier HR import (never admin-created accounts).
@@ -99,13 +99,13 @@ async function planImport(run, mapping, options) {
     }
 
     if (
-      current.phoneSource === 'ADMIN' &&
+      ['ADMIN', 'SELF'].includes(current.phoneSource) &&
       current.phone &&
       fields.phone &&
       fields.phone !== current.phone
     ) {
       record.warnings.push(
-        'Mobile number differs from the one an admin entered; kept the admin value',
+        `Mobile number differs from the one ${current.phoneSource === 'SELF' ? 'the employee' : 'an admin'} entered; kept that one`,
       );
       delete fields.phone;
     }

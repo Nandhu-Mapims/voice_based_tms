@@ -8,6 +8,7 @@ export const SARVAM_URL = `http://localhost:${SARVAM_PORT}`;
 export const MONGO_URI = process.env.E2E_MONGO_URI ?? 'mongodb://127.0.0.1:27017/vts_e2e';
 // Every test account uses this password; the database is thrown away after each run.
 export const PASSWORD = 'e2e browser pass 1';
+export const DEFAULT_PASSWORD = 'e2e-default-1';
 export const TRANSCRIPT = 'The printer in ward 3 is not printing';
 
 export function assertThrowaway(uri) {

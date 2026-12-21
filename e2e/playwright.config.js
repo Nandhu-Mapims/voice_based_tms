@@ -12,6 +12,7 @@ import {
   APP_PORT,
   APP_URL,
   assertThrowaway,
+  DEFAULT_PASSWORD,
   MONGO_URI,
   SARVAM_PORT,
   SARVAM_URL,
@@ -72,6 +73,7 @@ export default defineConfig({
         SARVAM_MAX_ATTEMPTS: '1',
         RATE_LIMIT_MAX: '100000',
         ADMIN_MFA_REQUIRED: 'false',
+        DEFAULT_PASSWORD,
       },
     },
     {

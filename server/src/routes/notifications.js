@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { diffFields, recordAudit } from '../audit.js';
 import { requireRole } from '../auth.js';
 import { HttpError, wrap } from '../http.js';
+import { maskPhone } from '../masters/contact.js';
 import { Department, Employee, Notification, WebhookEvent } from '../models.js';
 import { whatsappPausedUntil } from '../notifications/delivery.js';
 import { NOTIFICATION_KINDS, WHATSAPP_ONLY } from '../notifications/rules.js';
@@ -30,7 +31,6 @@ const DELIVERY_STATUSES = [
 const RETRYABLE = ['FAILED', 'UNCERTAIN', 'SKIPPED'];
 
 /** "+91 ••••• •3210": enough to recognise a number on screen, not to copy it. */
-const maskPhone = (phone) => (phone ? `${phone.slice(0, 3)} ••••• •${phone.slice(-4)}` : null);
 const maskTarget = (to) => (to ? maskPhone(`+${to}`) : null);
 
 export function notificationRoutes({ config, requireAuth }) {
@@ -105,7 +105,7 @@ export function notificationRoutes({ config, requireAuth }) {
   );
 
   // { whatsappOptOut?: boolean, confirmPhone?: true }: confirming says "WhatsApp messages to
-  // this number reach me". A wrong number is corrected by an admin.
+  // this number reach me". A wrong number is replaced with PATCH /me/profile.
   router.patch(
     '/me/notifications',
     requireAuth,
@@ -119,7 +119,7 @@ export function notificationRoutes({ config, requireAuth }) {
       }
       if (req.body?.confirmPhone === true) {
         if (!employee.phone)
-          throw new HttpError(400, 'No mobile number on record; ask the helpdesk admin');
+          throw new HttpError(400, 'No mobile number on record; add it under My account');
         if (!employee.phoneVerified)
           Object.assign(updates, { phoneVerified: true, phoneVerifiedBy: 'SELF' });
       }

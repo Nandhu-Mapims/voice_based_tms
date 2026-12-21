@@ -248,6 +248,22 @@ const en = {
   cancelTicket: 'Cancel ticket',
   cancelReason: 'Why are you cancelling it?',
 
+  contactTitle: 'Your WhatsApp number',
+  contactIntro:
+    'So the helpdesk can reach you about your tickets. You can change it later under My account.',
+  whatsappNumber: 'WhatsApp number',
+  newWhatsappNumber: 'New WhatsApp number',
+  otherWhatsappNumber: 'Or enter a different WhatsApp number',
+  mobilePlaceholder: '10-digit mobile number',
+  saveNumber: 'Save number',
+  later: 'Later',
+  yourDetails: 'Your details',
+  yourDetailsIntro:
+    'Your name and department come from HR. If they are wrong, tell HR or the helpdesk admin.',
+  keepNumberHint: 'Now: {phone}. Leave empty to keep it.',
+  email: 'Email',
+  designation: 'Designation',
+  saveDetails: 'Save details',
   accountTitle: 'My account',
   changePassword: 'Change password',
   privacyWarning:
@@ -325,12 +341,12 @@ const en = {
     'Short messages about your tickets: the ticket number and what happened, never what you wrote.',
   whatsappOff: 'WhatsApp alerts are not switched on yet. Your alerts appear here in the helpdesk.',
   mobileOnRecord: 'Mobile number on record',
-  noMobile: 'No mobile number on record. Ask the helpdesk admin to add it.',
+  noMobile: 'No mobile number on record. Add it under “Your details”.',
   numberConfirmed: 'Confirmed',
   numberNotConfirmed: 'Not confirmed',
   confirmNumber: 'This is my WhatsApp number',
   confirmNumberHint:
-    'Confirm only if WhatsApp messages to this number reach you. If the number is wrong, ask the helpdesk admin to correct it.',
+    'Confirm only if WhatsApp messages to this number reach you. If the number is wrong, change it under “Your details”.',
   whatsappOptOut: 'Do not send me WhatsApp alerts',
   preferencesSaved: 'Saved.',
 };
@@ -583,6 +599,22 @@ const ta = {
   cancelTicket: 'டிக்கெட்டை ரத்து செய்',
   cancelReason: 'ஏன் ரத்து செய்கிறீர்கள்?',
 
+  contactTitle: 'உங்கள் வாட்ஸ்அப் எண்',
+  contactIntro:
+    'உங்கள் டிக்கெட்டுகள் பற்றி உதவி மையம் உங்களைத் தொடர்புகொள்ள. பின்னர் “என் கணக்கு” பக்கத்தில் மாற்றலாம்.',
+  whatsappNumber: 'வாட்ஸ்அப் எண்',
+  newWhatsappNumber: 'புதிய வாட்ஸ்அப் எண்',
+  otherWhatsappNumber: 'அல்லது வேறு வாட்ஸ்அப் எண்ணை உள்ளிடவும்',
+  mobilePlaceholder: '10 இலக்க கைபேசி எண்',
+  saveNumber: 'எண்ணைச் சேமி',
+  later: 'பிறகு',
+  yourDetails: 'உங்கள் விவரங்கள்',
+  yourDetailsIntro:
+    'உங்கள் பெயரும் துறையும் HR பதிவிலிருந்து வருகின்றன. தவறாக இருந்தால், HR அல்லது உதவி மைய நிர்வாகியிடம் சொல்லவும்.',
+  keepNumberHint: 'தற்போது: {phone}. மாற்ற வேண்டாம் என்றால் காலியாக விடவும்.',
+  email: 'மின்னஞ்சல்',
+  designation: 'பதவி',
+  saveDetails: 'விவரங்களைச் சேமி',
   accountTitle: 'என் கணக்கு',
   changePassword: 'கடவுச்சொல்லை மாற்று',
   privacyWarning:
@@ -663,12 +695,12 @@ const ta = {
     'உங்கள் டிக்கெட்டுகள் பற்றிய சுருக்கமான செய்திகள்: டிக்கெட் எண் மற்றும் என்ன நடந்தது; நீங்கள் எழுதியது ஒருபோதும் இல்லை.',
   whatsappOff: 'வாட்ஸ்அப் அறிவிப்புகள் இன்னும் இயக்கப்படவில்லை. உங்கள் அறிவிப்புகள் இங்கே உதவி மையத்தில் தோன்றும்.',
   mobileOnRecord: 'பதிவில் உள்ள கைபேசி எண்',
-  noMobile: 'பதிவில் கைபேசி எண் இல்லை. உதவி மைய நிர்வாகியிடம் சேர்க்கச் சொல்லவும்.',
+  noMobile: 'பதிவில் கைபேசி எண் இல்லை. “உங்கள் விவரங்கள்” பகுதியில் சேர்க்கவும்.',
   numberConfirmed: 'உறுதிப்படுத்தப்பட்டது',
   numberNotConfirmed: 'உறுதிப்படுத்தப்படவில்லை',
   confirmNumber: 'இது என் வாட்ஸ்அப் எண்',
   confirmNumberHint:
-    'இந்த எண்ணுக்கு வரும் வாட்ஸ்அப் செய்திகள் உங்களை அடைந்தால் மட்டுமே உறுதிப்படுத்தவும். எண் தவறாக இருந்தால், உதவி மைய நிர்வாகியிடம் திருத்தச் சொல்லவும்.',
+    'இந்த எண்ணுக்கு வரும் வாட்ஸ்அப் செய்திகள் உங்களை அடைந்தால் மட்டுமே உறுதிப்படுத்தவும். எண் தவறாக இருந்தால், “உங்கள் விவரங்கள்” பகுதியில் மாற்றவும்.',
   whatsappOptOut: 'எனக்கு வாட்ஸ்அப் அறிவிப்புகளை அனுப்ப வேண்டாம்',
   preferencesSaved: 'சேமிக்கப்பட்டது.',
 };

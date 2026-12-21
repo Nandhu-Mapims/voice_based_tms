@@ -15,6 +15,7 @@ import { AuditPage } from './admin/AuditPage.jsx';
 import { SettingsPage } from './admin/SettingsPage.jsx';
 import { NotificationsPage } from './admin/NotificationsPage.jsx';
 import { AccountPage } from './pages/AccountPage.jsx';
+import { ContactPage } from './pages/Profile.jsx';
 import { MfaRequiredPage } from './pages/TwoStep.jsx';
 import { EmployeesPage } from './admin/EmployeesPage.jsx';
 import { DepartmentsPage } from './admin/DepartmentsPage.jsx';
@@ -28,6 +29,7 @@ import '@fontsource-variable/inter';
 import './style.css';
 
 const TOKEN_KEY = 'ticket_token';
+const CONTACT_LATER_KEY = 'vts.contactLater';
 const THEME_KEY = 'vts-theme';
 const ALERT_POLL_MS = 60 * 1000;
 
@@ -167,11 +169,16 @@ function App() {
   const [unread, setUnread] = useState(0);
   const [alertsVersion, setAlertsVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [contactLater, setContactLater] = useState(() =>
+    Boolean(sessionStorage.getItem(CONTACT_LATER_KEY)),
+  );
   const [t, setLanguage] = useLanguage();
   const [theme, toggleTheme] = useTheme();
 
   const endSession = useCallback((notice = '') => {
     sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(CONTACT_LATER_KEY);
+    setContactLater(false);
     setToken('');
     setUser(null);
     setSignInNotice(notice);
@@ -265,6 +272,22 @@ function App() {
           startSession(newToken, newUser);
         }}
         onSignOut={signOut}
+      />
+    );
+
+  // Ask for a WhatsApp number once per sign-in; "Later" goes straight on, so nobody with an urgent
+  // problem is held up.
+  if (user.contactNeeded && !contactLater)
+    return (
+      <ContactPage
+        api={api}
+        user={user}
+        t={t}
+        onLanguage={setLanguage}
+        onDone={() => {
+          sessionStorage.setItem(CONTACT_LATER_KEY, '1');
+          setContactLater(true);
+        }}
       />
     );
 

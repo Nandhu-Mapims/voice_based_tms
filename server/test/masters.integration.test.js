@@ -357,7 +357,7 @@ test(
       'Emp Code,Employee Name,Dept,Mobile,Status\n2003,Meena Thangaraj,Nursing,9000000000,Active\n',
     );
     assert.equal(preview.summary.update, 0);
-    assert.match(preview.warnings[0].warnings[0], /admin entered/);
+    assert.match(preview.warnings[0].warnings[0], /an admin entered/);
 
     assert.equal(
       (await api.call('PATCH', `/employees/${meenaId}`, { token: admin, body: { active: false } }))

@@ -51,6 +51,20 @@ export default async function globalSetup() {
       passwordHash,
     })),
   );
+  // Everyone so far has given their WhatsApp number, so sign-in does not stop to ask for it.
+  await Employee.updateMany(
+    {},
+    { $set: { phone: '+919000000000', phoneVerified: true, phoneVerifiedBy: 'SELF' } },
+  );
+  // Just imported: on the default password, and one with a number from the HR file.
+  await Employee.create({ employeeId: 'E2E-NEW1', name: 'New Joiner' });
+  await Employee.create({
+    employeeId: 'E2E-NEW2',
+    name: 'New Nurse',
+    passwordHash,
+    phone: '+919876543210',
+    phoneSource: 'HR_IMPORT',
+  });
   await Setting.create({ _id: 'routing.settings', value: { mode: 'AUTO' } });
   await mongoose.disconnect();
 }

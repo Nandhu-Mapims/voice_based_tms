@@ -1,7 +1,9 @@
 import express from 'express';
 import { attemptLogin, changePassword } from '../accounts.js';
+import { diffFields, recordAudit } from '../audit.js';
 import { readMfaChallenge, signMfaChallenge, signSession } from '../auth.js';
 import { HttpError, wrap } from '../http.js';
+import { maskPhone, normalizeEmail, normalizeMobile } from '../masters/contact.js';
 import {
   beginMfaSetup,
   disableMfa,
@@ -41,6 +43,8 @@ export async function publicUser(
     designation: employee.designation ?? null,
     // Signed in with the default password: the client shows only "choose your password".
     passwordChangeRequired: passwordChange,
+    // No WhatsApp number they entered or confirmed: the client asks for it after sign-in.
+    contactNeeded: !(employee.phone && employee.phoneVerified) && !employee.whatsappOptOut,
     // Tickets they picked up and are still open (they keep the queue even after moving department).
     assignedOpen: await Ticket.countDocuments({
       assignee: employee._id,
@@ -151,6 +155,63 @@ export function identityRoutes({ config, requireAuth, loginLimiters }) {
         }),
       ),
     ),
+  );
+
+  // The details employees keep up to date themselves. Name and home department are HR's: the
+  // department decides whose tickets they see. The number is shown masked (shared computers).
+  const profile = (employee) => ({
+    phone: maskPhone(employee.phone),
+    phoneVerified: Boolean(employee.phoneVerified),
+    email: employee.email ?? null,
+    designation: employee.designation ?? null,
+  });
+  router.get(
+    '/me/profile',
+    requireAuth,
+    wrap(async (req, res) => res.json(profile(req.employee))),
+  );
+
+  // { phone?, email?, designation? }: only what is sent changes.
+  router.patch(
+    '/me/profile',
+    requireAuth,
+    wrap(async (req, res) => {
+      const { employee, body = {} } = req;
+      const updates = {};
+      if (body.phone !== undefined) {
+        const phone = normalizeMobile(body.phone);
+        if (!phone.value) throw new HttpError(400, 'Enter a 10-digit Indian mobile number');
+        Object.assign(updates, {
+          phone: phone.value,
+          phoneVerified: true,
+          phoneVerifiedBy: 'SELF',
+        });
+        if (phone.value !== employee.phone) updates.phoneSource = 'SELF';
+      }
+      if (body.email !== undefined) {
+        const email = normalizeEmail(body.email);
+        if (email.invalid) throw new HttpError(400, 'Email is not valid');
+        updates.email = email.value;
+      }
+      if (body.designation !== undefined) {
+        if (typeof body.designation !== 'string' || body.designation.length > 200)
+          throw new HttpError(400, 'Designation must be text of at most 200 characters');
+        updates.designation = body.designation.trim() || null;
+      }
+      const changes = diffFields(employee.toObject(), updates, Object.keys(updates));
+      if (Object.keys(changes).length) {
+        employee.set(updates);
+        await employee.save();
+        await recordAudit({
+          actor: employee._id,
+          action: 'PROFILE_UPDATED',
+          entity: 'Employee',
+          entityId: employee._id,
+          changes,
+        });
+      }
+      res.json(profile(employee));
+    }),
   );
 
   // Two-step sign-in: start setup (the key and the link for a QR code), then confirm with a code.
