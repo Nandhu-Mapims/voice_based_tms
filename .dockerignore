@@ -1,0 +1,18 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+**/*.log
+**/test
+.git
+docs
+deploy/certs
+server/speech-samples
+archive
+.github
+**/*.local
+backups
+# HR exports in the root are personal data and never belong in an image.
+/*.csv
+/*.xlsx

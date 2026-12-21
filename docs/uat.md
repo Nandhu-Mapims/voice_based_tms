@@ -1,0 +1,82 @@
+# User acceptance test (UAT)
+
+For the pilot departments' staff, HR, IT and the admin team. Each person runs the scenarios for their role on the **staging** system, marks each one Pass or Fail, and signs the sheet at the end. A failed scenario goes into the [defect log](defect-log.md) with an owner and a due date.
+
+Scenarios marked **C** are critical. The plan's acceptance gate is that **every critical scenario passes**. A non-critical failure can be accepted with a recorded workaround.
+
+## Before you start
+
+- Use staging, never production. The admin team gives each tester an account (first sign-in with the default password), and a phone with the browser they normally use.
+- Do not type real patient details. Use made-up text such as "printer in ward 3 not printing".
+- Write the ticket number in the Notes column for every ticket you create, so the admin team can clean up afterwards.
+- If something is unclear or slow, write it down even when the scenario passes.
+
+## Employees (ward and office staff)
+
+| ID  | C   | Scenario                                                                                                                                                                     | Expected                                                                                                                    | Pass / Fail | Notes |
+| --- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------- | ----- |
+| E1  | C   | Sign in with the default password from the admin, choose your own password when asked.                                                                                       | The "Report an issue" screen opens with your name and employee ID.                                                          |             |       |
+| E2  | C   | Choose Tamil, press **Record issue**, describe a fault in Tamil, press **Stop**.                                                                                             | The text appears in the box within a few seconds. You can correct it.                                                       |             |       |
+| E3  | C   | Do the same in English, and once in "Tamil with English words".                                                                                                              | The text is close to what you said. Note any words it gets wrong.                                                           |             |       |
+| E4  | C   | Correct a word in the text, add the location, press **Submit issue**.                                                                                                        | A receipt with the ticket number and the department it went to (or "under review").                                         |             |       |
+| E5  | C   | Refuse the microphone when the phone asks (or switch it off in the browser settings) and type the issue instead.                                                             | A message says the microphone was refused. Typing and submitting still work.                                                |             |       |
+| E6  |     | Keep talking past 28 seconds.                                                                                                                                                | Recording stops by itself at 28 seconds and the text appears.                                                               |             |       |
+| E7  |     | Type "UHID 12345678" in the issue.                                                                                                                                           | A warning asks you not to include patient details. You can still submit.                                                    |             |       |
+| E8  |     | Attach a photo of the fault.                                                                                                                                                 | The photo is listed on the ticket.                                                                                          |             |       |
+| E9  | C   | Turn on flight mode, press **Submit issue**, turn flight mode off, press **Submit issue** again.                                                                             | First a "could not reach the server" message, with your text kept. Then one receipt, and only one ticket in **My tickets**. |             |       |
+| E10 |     | Type an issue, close the browser, open it again and sign in.                                                                                                                 | The unsent text is still there.                                                                                             |             |       |
+| E11 | C   | Open **My tickets** and the ticket. When the department asks a question, answer it.                                                                                          | You see the status and the department's replies, never their internal notes.                                                |             |       |
+| E12 | C   | When the ticket says "Resolved – please confirm", choose a rating and press **Yes, it is fixed – close ticket**. On another ticket, choose **Not fixed? Reopen the ticket**. | The first ticket is Closed. The second goes back to the department with your reason.                                        |             |       |
+| E13 |     | (If WhatsApp is on) Confirm your mobile number on the Account page. Submit an issue.                                                                                         | A WhatsApp receipt arrives with the ticket number and a link, never the issue text.                                         |             |       |
+| E14 |     | Switch the language to Tamil and go through the screens.                                                                                                                     | Tamil text is correct and natural. Note every phrase to change.                                                             |             |       |
+
+## Department staff
+
+| ID  | C   | Scenario                                                                                                                                                | Expected                                                                                                                                                                       | Pass / Fail | Notes |
+| --- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | ----- |
+| H1  | C   | Open **Queue** ("Not picked up") after an employee reports an issue for your department. Ask a colleague on the same department's staff to open it too. | Both of you see the ticket, with priority and due times. Tickets of other departments are not there.                                                                           |             |       |
+| H2  | C   | Press **Pick up this ticket**, send a reply, then resolve with a summary.                                                                               | "Picked up by" shows your name, and your colleague can no longer pick it up. The employee sees the reply and the resolution. The status is "Resolved – awaiting confirmation". |             |       |
+| H3  | C   | Ask the employee a question.                                                                                                                            | The status is "Waiting for employee" and the resolution clock pauses until they answer.                                                                                        |             |       |
+| H4  |     | Pick up a ticket, then **Hand back to the department**.                                                                                                 | It is back in "Not picked up" and a colleague can pick it up. There is no option to assign a ticket to someone.                                                                |             |       |
+| H5  | C   | Request a transfer of a ticket that belongs elsewhere. Someone on the receiving department's staff accepts one transfer and declines another.           | An accepted ticket moves with its history and waits in that department's queue. A declined one stays with you, with the reason.                                                |             |       |
+| H6  |     | Add an internal note.                                                                                                                                   | The employee does not see it.                                                                                                                                                  |             |       |
+| H7  |     | Leave a test ticket untouched past its response target (the admin team can set a short target on staging).                                              | A warning alert, then an escalation alert to the department's staff.                                                                                                           |             |       |
+| H8  |     | Open **Reports** for your department and export the list.                                                                                               | Only your department's tickets. The export has no issue text, names or phone numbers.                                                                                          |             |       |
+| H9  | C   | (HR) An employee reports a salary problem.                                                                                                              | Only HR sees the text. Other departments' staff cannot open it, and admins see "restricted" without the text.                                                                  |             |       |
+
+## Admin team (IT)
+
+| ID  | C   | Scenario                                                                                  | Expected                                                                                                        | Pass / Fail | Notes |
+| --- | --- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------- | ----- |
+| A1  | C   | Sign in as an admin.                                                                      | After the password, the six-digit code from the authenticator app is required.                                  |             |       |
+| A2  | C   | Open a ticket in triage, read the suggestion and the reason, and send it to a department. | It goes to that department's queue, where its staff see it. The routing history shows who decided and why.      |             |       |
+| A3  | C   | Move an automatically assigned ticket to another department, with a reason.               | It moves. It is counted as an override in Routing metrics and listed as a misroute in the pilot report.         |             |       |
+| A4  | C   | **Exceptions** page.                                                                      | No service department without staff. "Tickets nobody is working on" is empty or explained.                      |             |       |
+| A5  |     | HR import: upload the HR file, read the preview, commit. Re-import the same file.         | The preview lists problem rows before anything is written. Nothing is duplicated the second time.               |             |       |
+| A6  | C   | Deactivate a leaver who has picked up an open ticket.                                     | The ticket goes back to the department's queue. The leaver can no longer sign in, and their history stays.      |             |       |
+| A7  |     | Change a routing keyword with a reason.                                                   | A new routing version is published, and the change is in the settings history.                                  |             |       |
+| A8  |     | Reset a tester's forgotten password to the default.                                       | Their sessions end; at the next sign-in they must choose a new password.                                        |             |       |
+| A9  |     | **Voice**, **Notifications** and **Settings → System status** pages.                      | Usage and cost figures are plausible. "All queues are moving". The worker was last seen less than a minute ago. |             |       |
+| A10 |     | **Audit** report for the test period.                                                     | Every change made during UAT is listed with who, when and why.                                                  |             |       |
+
+## Operations (server owner)
+
+| ID  | C   | Scenario                                                                                                        | Expected                                                                                      | Pass / Fail | Notes |
+| --- | --- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------- | ----- |
+| O1  | C   | Run the backup, then the restore test ([operations.md](operations.md)).                                         | `backup ok`, then a restore report where every collection count matches.                      |             |       |
+| O2  | C   | Restart MongoDB, then the worker, while a tester submits issues (`dc restart mongo`, then `dc restart worker`). | Submissions resume within a minute without duplicates. Alerts catch up. `ops-status` exits 0. |             |       |
+| O3  |     | Remove patient details from a test ticket with `redact-ticket`.                                                 | The text and files are gone. The ticket records that a redaction happened and why.            |             |       |
+| O4  |     | Run `ops-status` from cron and stop the worker for 5 minutes.                                                   | Exit code 2 and an alert to the named person.                                                 |             |       |
+
+## Sign-off
+
+UAT is accepted when every critical scenario has passed, and every open defect has an owner and a due date in the [defect log](defect-log.md).
+
+| Role                            | Name | Scenarios run | Critical failures open | Decision (Accept / Accept with conditions / Reject) | Conditions | Date | Signature |
+| ------------------------------- | ---- | ------------- | ---------------------- | --------------------------------------------------- | ---------- | ---- | --------- |
+| Pilot staff, IT                 |      |               |                        |                                                     |            |      |           |
+| Pilot staff, ______________     |      |               |                        |                                                     |            |      |           |
+| Pilot staff, ______________     |      |               |                        |                                                     |            |      |           |
+| HR                              |      |               |                        |                                                     |            |      |           |
+| Admin team lead                 |      |               |                        |                                                     |            |      |           |
+| Employee representative (wards) |      |               |                        |                                                     |            |      |           |

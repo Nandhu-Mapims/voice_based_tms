@@ -1,0 +1,81 @@
+{
+  "_comment": "Which MAPIMS HR departments staff each service department. Run last, on a new database in this order: HR import, example.json, this file (example.json first makes the import put staff straight into departments of the same name). HIS has no HR department of its own: choose its staff on the Departments & staff page.",
+  "departments": [
+    {
+      "code": "IT",
+      "name": "IT",
+      "staffDepartments": ["INFORMATION-TECHNOLOGY", "INFORMATION-TECHNOLOGY-DEPT"]
+    },
+    {
+      "code": "BIOMED",
+      "name": "Biomedical engineering",
+      "staffDepartments": ["BIOMEDICAL"]
+    },
+    {
+      "code": "ELEC",
+      "name": "Electrical maintenance",
+      "staffDepartments": ["ELECTRICAL"]
+    },
+    {
+      "code": "MAINT",
+      "name": "Maintenance",
+      "staffDepartments": ["MAINTANANCE", "MAINTENENCE"]
+    },
+    {
+      "code": "HK",
+      "name": "Housekeeping",
+      "staffDepartments": ["HOUSE-KEEPING", "HOUSEKEEPING"]
+    },
+    {
+      "code": "LINEN",
+      "name": "Linen and laundry",
+      "staffDepartments": ["LAUNDRY"]
+    },
+    {
+      "code": "STORE",
+      "name": "Stores and purchase",
+      "staffDepartments": ["GENERAL-STORES", "PURCHASE-STORE"]
+    },
+    {
+      "code": "PHARM",
+      "name": "Pharmacy",
+      "staffDepartments": ["PHARMACY", "PHARMACY-STORE"]
+    },
+    {
+      "code": "LAB",
+      "name": "Laboratory",
+      "staffDepartments": [
+        "BIOCHEMISTRY",
+        "CENTRAL-LABORATORY",
+        "HISTOPATHOLOGY",
+        "LABORATORY",
+        "MICROBIOLOGY"
+      ]
+    },
+    {
+      "code": "RAD",
+      "name": "Radiology",
+      "staffDepartments": ["RADIOLOGY"]
+    },
+    {
+      "code": "DIET",
+      "name": "Dietary",
+      "staffDepartments": ["DIETARY", "NUTRITION-AND-DIETETICS"]
+    },
+    {
+      "code": "TRANS",
+      "name": "Transport",
+      "staffDepartments": ["TRANSPORTATION"]
+    },
+    {
+      "code": "MRD",
+      "name": "Medical records",
+      "staffDepartments": ["MEDICAL-RECORDS-UNIT-MRD", "MEDICAL-RECORD-DEPARTMENT"]
+    },
+    {
+      "code": "HR",
+      "name": "Human resources",
+      "staffDepartments": ["HUMAN-RESOURCE-DEPARTMENT", "HUMAN-RESOURCE"]
+    }
+  ]
+}

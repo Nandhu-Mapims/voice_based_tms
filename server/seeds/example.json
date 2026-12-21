@@ -1,0 +1,659 @@
+{
+  "_comment": "Development example based on docs/Healthcare_Ticket_Management_Department_Catalogue.md (frequent pools plus Fire and Safety, mapped to MAPIMS HR departments). Production departments and categories need owner sign-off. Keywords say what is wrong, never where: place words such as lab or ICU are ignored by routing. Words several departments use (water, monitor, analyzer, nurse call) are left to the AI classifier.",
+  "departments": [
+    {
+      "code": "IT",
+      "name": "IT"
+    },
+    {
+      "code": "HIS",
+      "name": "HIS / LIS support"
+    },
+    {
+      "code": "BIOMED",
+      "name": "Biomedical engineering"
+    },
+    {
+      "code": "ELEC",
+      "name": "Electrical maintenance"
+    },
+    {
+      "code": "MAINT",
+      "name": "Maintenance"
+    },
+    {
+      "code": "HK",
+      "name": "Housekeeping"
+    },
+    {
+      "code": "LINEN",
+      "name": "Linen and laundry"
+    },
+    {
+      "code": "STORE",
+      "name": "Stores and purchase"
+    },
+    {
+      "code": "PHARM",
+      "name": "Pharmacy"
+    },
+    {
+      "code": "LAB",
+      "name": "Laboratory"
+    },
+    {
+      "code": "RAD",
+      "name": "Radiology"
+    },
+    {
+      "code": "CSSD",
+      "name": "CSSD (sterile supplies)"
+    },
+    {
+      "code": "DIET",
+      "name": "Dietary"
+    },
+    {
+      "code": "TRANS",
+      "name": "Transport"
+    },
+    {
+      "code": "MRD",
+      "name": "Medical records"
+    },
+    {
+      "code": "SAFETY",
+      "name": "Fire and Safety"
+    },
+    {
+      "code": "HR",
+      "name": "Human resources"
+    }
+  ],
+  "categories": [
+    {
+      "code": "IT-EQUIPMENT",
+      "name": "IT equipment",
+      "department": "IT",
+      "keywords": [
+        "printer",
+        "printing",
+        "not printing",
+        "paper jam",
+        "toner",
+        "cartridge",
+        "scanner",
+        "computer",
+        "desktop",
+        "laptop",
+        "cpu",
+        "computer monitor",
+        "keyboard",
+        "mouse",
+        "barcode printer",
+        "label printer",
+        "cctv",
+        "jamming",
+        "portal",
+        "ups",
+        "system ups",
+        "computer ups",
+        "ups battery",
+        "system hang",
+        "system not working",
+        "system slow"
+      ]
+    },
+    {
+      "code": "IT-NETWORK",
+      "name": "Network and internet",
+      "department": "IT",
+      "keywords": [
+        "network",
+        "internet",
+        "wifi",
+        "lan",
+        "lan cable",
+        "no connection",
+        "not connecting",
+        "server down"
+      ]
+    },
+    {
+      "code": "IT-ACCESS",
+      "name": "Login and access",
+      "department": "IT",
+      "keywords": [
+        "password",
+        "login",
+        "log in",
+        "account locked",
+        "user id",
+        "new user",
+        "access rights",
+        "email"
+      ]
+    },
+    {
+      "code": "IT-PACS",
+      "name": "PACS images",
+      "department": "IT",
+      "keywords": ["pacs", "images not showing", "image not showing", "ct images", "mri images"]
+    },
+    {
+      "code": "HIS-LIS",
+      "name": "HIS and LIS software",
+      "department": "HIS",
+      "keywords": [
+        "lab report",
+        "lab results",
+        "his login",
+        "his software",
+        "his error",
+        "lis",
+        "aosta",
+        "report not showing",
+        "billing software",
+        "bill not generating",
+        "billing",
+        "discharge summary",
+        "uhid",
+        "duplicate uhid",
+        "registration software",
+        "his not working",
+        "his slow",
+        "his down",
+        "bill"
+      ]
+    },
+    {
+      "code": "BIOMED-EQUIPMENT",
+      "name": "Medical equipment",
+      "department": "BIOMED",
+      "priority": "HIGH",
+      "keywords": [
+        "patient monitor",
+        "ventilator",
+        "infusion pump",
+        "syringe pump",
+        "ecg machine",
+        "defibrillator",
+        "suction machine",
+        "suction apparatus",
+        "oxygen concentrator",
+        "bp apparatus",
+        "bp machine",
+        "pulse oximeter",
+        "cautery",
+        "nebulizer",
+        "glucometer",
+        "calibration",
+        "வென்டிலேட்டர்",
+        "மானிட்டர்",
+        "suction"
+      ]
+    },
+    {
+      "code": "ELEC-POWER",
+      "name": "Power and lights",
+      "department": "ELEC",
+      "keywords": [
+        "power",
+        "no power",
+        "power cut",
+        "power failure",
+        "electricity",
+        "light",
+        "tube light",
+        "fan",
+        "socket",
+        "plug point",
+        "switch",
+        "switch board",
+        "switchboard",
+        "wiring",
+        "sparking",
+        "sparks",
+        "short circuit",
+        "inverter",
+        "generator",
+        "mcb",
+        "tripping",
+        "சுவிட்ச்",
+        "பிளக்",
+        "central ups",
+        "main ups",
+        "ups room"
+      ]
+    },
+    {
+      "code": "MAINT-ELECTRICAL",
+      "name": "Electrical (moved to the Electrical department)",
+      "department": "MAINT",
+      "active": false,
+      "keywords": ["power"]
+    },
+    {
+      "code": "MAINT-AIRCON",
+      "name": "Air conditioning",
+      "department": "MAINT",
+      "keywords": [
+        "ac",
+        "air conditioner",
+        "aircon",
+        "not cooling",
+        "water leaking from ac",
+        "exhaust fan",
+        "ahu",
+        "ventilation",
+        "chiller",
+        "cold room",
+        "refrigerator",
+        "fridge"
+      ]
+    },
+    {
+      "code": "MAINT-PLUMBING",
+      "name": "Plumbing and water",
+      "department": "MAINT",
+      "keywords": [
+        "water leak",
+        "water leakage",
+        "leaking",
+        "leakage",
+        "no water",
+        "water not coming",
+        "tap",
+        "pipe",
+        "pipe burst",
+        "drainage",
+        "drain blocked",
+        "blocked drain",
+        "toilet blocked",
+        "toilet overflowing",
+        "flush not working",
+        "sink",
+        "wash basin",
+        "water tank",
+        "water pressure",
+        "geyser",
+        "overflowing",
+        "தண்ணி வரல",
+        "தண்ணீர் வரவில்லை",
+        "தண்ணி லீக்",
+        "லீக்",
+        "பைப்"
+      ]
+    },
+    {
+      "code": "MAINT-CIVIL",
+      "name": "Building and civil works",
+      "department": "MAINT",
+      "keywords": [
+        "ceiling",
+        "crack",
+        "seepage",
+        "dampness",
+        "tile",
+        "tiles",
+        "broken tile",
+        "floor tile",
+        "window glass",
+        "window not closing",
+        "window broken",
+        "roof",
+        "painting",
+        "lift",
+        "elevator",
+        "wall crack",
+        "wall damage",
+        "wall damaged",
+        "wall seepage"
+      ]
+    },
+    {
+      "code": "MAINT-FURNITURE",
+      "name": "Furniture and carpentry",
+      "department": "MAINT",
+      "keywords": [
+        "furniture",
+        "carpentry",
+        "carpenter",
+        "chair",
+        "stool",
+        "bench",
+        "cupboard",
+        "almirah",
+        "drawer",
+        "shelf",
+        "door",
+        "door lock",
+        "hinge",
+        "நாற்காலி",
+        "மேசை",
+        "கதவு",
+        "அலமாரி"
+      ]
+    },
+    {
+      "code": "MAINT-MEDGAS",
+      "name": "Medical gas pipeline",
+      "department": "MAINT",
+      "priority": "URGENT",
+      "keywords": [
+        "oxygen pipeline",
+        "oxygen outlet",
+        "oxygen point",
+        "wall oxygen",
+        "oxygen pressure",
+        "oxygen not coming",
+        "oxygen leak",
+        "wall suction",
+        "vacuum line",
+        "medical air",
+        "manifold",
+        "oxygen cylinder"
+      ]
+    },
+    {
+      "code": "HK-CLEANING",
+      "name": "Cleaning and pest control",
+      "department": "HK",
+      "keywords": [
+        "cleaning",
+        "not cleaned",
+        "dirty",
+        "spill",
+        "blood spill",
+        "mopping",
+        "mop",
+        "dust",
+        "garbage",
+        "toilet cleaning",
+        "toilet dirty",
+        "bad smell",
+        "pest",
+        "rat",
+        "rats",
+        "cockroach",
+        "cockroaches",
+        "mosquito",
+        "mosquitoes",
+        "சுத்தம்",
+        "குப்பை",
+        "எலி",
+        "கரப்பான்",
+        "spilled",
+        "stagnant water",
+        "water stagnant",
+        "water stagnation",
+        "water logging",
+        "waterlogged",
+        "wet floor",
+        "floor is wet",
+        "தேங்கி",
+        "housekeeping",
+        "house keeping",
+        "ஹவுஸ் கீப்பிங்",
+        "ஹவுஸ்கீப்பிங்"
+      ]
+    },
+    {
+      "code": "HK-WASTE",
+      "name": "Waste collection",
+      "department": "HK",
+      "keywords": [
+        "waste",
+        "biomedical waste",
+        "bmw",
+        "sharps box",
+        "sharps container",
+        "dustbin",
+        "waste bin",
+        "waste not collected",
+        "waste bag"
+      ]
+    },
+    {
+      "code": "LINEN-SUPPLY",
+      "name": "Linen and laundry",
+      "department": "LINEN",
+      "keywords": [
+        "linen",
+        "clean linen",
+        "soiled linen",
+        "bed sheet",
+        "bedsheet",
+        "bed sheets",
+        "pillow cover",
+        "blanket",
+        "gown",
+        "gowns",
+        "laundry",
+        "towel",
+        "drapes"
+      ]
+    },
+    {
+      "code": "STORE-SUPPLY",
+      "name": "Supplies and purchase",
+      "department": "STORE",
+      "keywords": [
+        "stationery",
+        "register book",
+        "consumables",
+        "gloves",
+        "masks",
+        "barcode labels",
+        "purchase",
+        "purchase order",
+        "vendor delivery",
+        "new furniture",
+        "new chair",
+        "new chairs",
+        "new table",
+        "stock not received",
+        "new office chair"
+      ]
+    },
+    {
+      "code": "PHARM-MEDICINES",
+      "name": "Medicines",
+      "department": "PHARM",
+      "keywords": [
+        "medicines",
+        "medicine not received",
+        "medicine not available",
+        "medicine stock",
+        "drug",
+        "drugs",
+        "tablets",
+        "injections",
+        "emergency drug",
+        "crash cart",
+        "indent not received",
+        "wrong medicine",
+        "மருந்து",
+        "மாத்திரை",
+        "medication"
+      ]
+    },
+    {
+      "code": "LAB-SAMPLES",
+      "name": "Samples and results",
+      "department": "LAB",
+      "keywords": [
+        "sample",
+        "samples",
+        "specimen",
+        "sample collection",
+        "sample not collected",
+        "sample pickup",
+        "sample rejected",
+        "result delayed",
+        "test result",
+        "blood test",
+        "urine test",
+        "culture report"
+      ]
+    },
+    {
+      "code": "RAD-IMAGING",
+      "name": "Imaging",
+      "department": "RAD",
+      "keywords": [
+        "x ray",
+        "xray",
+        "ct scan",
+        "mri",
+        "ultrasound",
+        "usg",
+        "scan",
+        "scan report",
+        "scan appointment",
+        "scan slot",
+        "mammography",
+        "ஸ்கேன்",
+        "ct slot"
+      ]
+    },
+    {
+      "code": "CSSD-STERILE",
+      "name": "Sterile supplies",
+      "department": "CSSD",
+      "keywords": [
+        "instrument set",
+        "instruments",
+        "sterile set",
+        "sterile pack",
+        "sterilization",
+        "sterilisation",
+        "autoclave",
+        "set not received"
+      ]
+    },
+    {
+      "code": "DIET-MEALS",
+      "name": "Meals and diet",
+      "department": "DIET",
+      "keywords": [
+        "meal",
+        "meals",
+        "food",
+        "lunch",
+        "breakfast",
+        "dinner",
+        "diet",
+        "wrong diet",
+        "food not received",
+        "சாப்பாடு",
+        "உணவு"
+      ]
+    },
+    {
+      "code": "TRANS-VEHICLE",
+      "name": "Ambulance and transport",
+      "department": "TRANS",
+      "keywords": [
+        "ambulance",
+        "vehicle",
+        "wheelchair",
+        "stretcher",
+        "patient transport",
+        "staff bus",
+        "bus",
+        "van",
+        "ஆம்புலன்ஸ்",
+        "வீல்சேர்",
+        "ambulance driver"
+      ]
+    },
+    {
+      "code": "MRD-RECORDS",
+      "name": "Case sheets and records",
+      "department": "MRD",
+      "keywords": [
+        "case sheet",
+        "case sheets",
+        "case file",
+        "medical record",
+        "medical records",
+        "old file",
+        "file not received",
+        "file scanning"
+      ]
+    },
+    {
+      "code": "SAFETY-FIRE",
+      "name": "Fire safety equipment and exits",
+      "department": "SAFETY",
+      "priority": "HIGH",
+      "keywords": [
+        "fire",
+        "fire safety",
+        "fire extinguisher",
+        "extinguisher",
+        "extinguisher empty",
+        "extinguisher expired",
+        "fire alarm",
+        "alarm panel",
+        "smoke detector",
+        "smoke alarm",
+        "sprinkler",
+        "fire hydrant",
+        "hydrant",
+        "hose reel",
+        "fire exit",
+        "emergency exit",
+        "exit blocked",
+        "blocked exit",
+        "fire door",
+        "depressurised",
+        "depressurized",
+        "safety hazard",
+        "டிப்ரெஷரைஸ்"
+      ]
+    },
+    {
+      "code": "HR-SERVICES",
+      "name": "HR services",
+      "department": "HR",
+      "restricted": true,
+      "keywords": [
+        "attendance",
+        "leave",
+        "id card",
+        "identity card",
+        "uniform",
+        "joining",
+        "experience certificate",
+        "shift roster",
+        "லீவ்",
+        "விடுப்பு",
+        "அட்டெண்டன்ஸ்",
+        "ஐடி கார்டு",
+        "யூனிஃபார்ம்"
+      ]
+    },
+    {
+      "code": "HR-PAYROLL",
+      "name": "Payroll",
+      "department": "HR",
+      "autoRoute": false,
+      "restricted": true,
+      "keywords": [
+        "salary",
+        "payslip",
+        "pay slip",
+        "payroll",
+        "deduction",
+        "salary not credited",
+        "not credited",
+        "சம்பள",
+        "சேலரி",
+        "பே ஸ்லிப்",
+        "பேஸ்லிப்"
+      ]
+    }
+  ]
+}

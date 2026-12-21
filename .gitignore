@@ -1,5 +1,26 @@
 node_modules/
+dist/
 .env
+# Local-only Vite settings.
+*.local
 *.log
-# Original prototype archive; its contents live in voice-ticket-system/.
-Voice_Ticket_System_Starter.zip
+# Database backups and TLS keys must never be committed.
+backups/
+deploy/certs/*
+!deploy/certs/README.md
+# Staff speech recordings and their results are personal data.
+server/speech-samples/*
+!server/speech-samples/README.md
+!server/speech-samples/samples.example.csv
+# Playwright run output.
+e2e/report/
+e2e/results/
+# Reference material that is not part of the app (the original prototype zip).
+archive/
+
+# HR exports and other staff data dropped into the root for local imports: never commit them.
+/*.csv
+/*.xlsx
+
+# Half-written deployment settings (deploy/scripts/init-env.sh).
+.env.part

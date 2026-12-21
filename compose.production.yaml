@@ -1,0 +1,195 @@
+# Production: the full stack on this host's ports 1009 (frontend), 2009 (API) and 3009 (MongoDB).
+#   bash deploy/scripts/init-env.sh     # writes .env with fresh secrets; then fill in the rest
+#   docker compose up -d --build        # .env sets COMPOSE_FILE to this file
+# Guide: docs/deploy-production.md. Only the frontend port is for people; the API and MongoDB
+# answer on 127.0.0.1 only. By default the frontend port is plain HTTP on 127.0.0.1 for the host's
+# own HTTPS reverse proxy; Caddy can serve HTTPS on it instead (.env.production.example).
+# Keep the services in step with compose.staging.yaml.
+name: voice-tickets
+
+# Container logs rotate instead of filling the disk.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: '10m', max-file: '5' }
+
+# Application containers: no privilege escalation, no Linux capabilities, read-only filesystem.
+x-hardening: &hardening
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: ['/tmp:size=64m']
+
+x-app-env: &app-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  MONGO_URI: mongodb://${MONGO_APP_USER:?Set MONGO_APP_USER}:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD}@mongo:27017/${MONGO_APP_DB:-voice_tickets}
+  APP_PUBLIC_URL: ${APP_PUBLIC_URL:?Set APP_PUBLIC_URL}
+
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    # WiredTiger's cache would otherwise take half the host's memory.
+    command: ['--wiredTigerCacheSizeGB', '${MONGO_CACHE_GB:-0.5}']
+    logging: *logging
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits: { cpus: '${MONGO_CPUS:-1.5}', memory: '${MONGO_MEMORY:-1536m}', pids: 512 }
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?Set MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD}
+      MONGO_APP_DB: ${MONGO_APP_DB:-voice_tickets}
+      MONGO_APP_USER: ${MONGO_APP_USER}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD}
+    volumes:
+      - mongo_data:/data/db
+      - ./deploy/mongo-init:/docker-entrypoint-initdb.d:ro
+    # This machine only, for administration (from elsewhere: an SSH tunnel). Never open it.
+    ports:
+      - '127.0.0.1:${DB_PORT:-3009}:27017'
+    networks: [backend, db_local]
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand({ ping: 1 }).ok']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build: { context: ., target: server }
+    image: voice-tickets-server:production
+    command: ['node', 'src/migrate.js']
+    environment: *app-env
+    <<: *hardening
+    logging: *logging
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 256m, pids: 64 }
+    depends_on:
+      mongo: { condition: service_healthy }
+    networks: [backend]
+    restart: 'no'
+
+  server:
+    image: voice-tickets-server:production
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Limits per address per 15 minutes. The whole hospital may share one internet address, so the
+      # per-address ones are high; the per-account sign-in limit and lockout stay as they are.
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-20000}
+      LOGIN_RATE_LIMIT_PER_IP: ${LOGIN_RATE_LIMIT_PER_IP:-500}
+      WATI_WEBHOOK_TOKEN: ${WATI_WEBHOOK_TOKEN:-}
+      # Needed here too: the API decides which alerts go to WhatsApp (sending is the worker's).
+      WATI_API_URL: ${WATI_API_URL:-}
+      WATI_API_TOKEN: ${WATI_API_TOKEN:-}
+      TRUST_PROXY: '1'
+      # Admin two-step sign-in is on in production unless this says false (not recommended).
+      ADMIN_MFA_REQUIRED: ${ADMIN_MFA_REQUIRED:-true}
+      SESSION_HOURS: ${SESSION_HOURS:-8}
+      # The first password of every account without its own; they must change it at sign-in.
+      DEFAULT_PASSWORD: ${DEFAULT_PASSWORD:?Set DEFAULT_PASSWORD}
+      CLAMAV_HOST: ${CLAMAV_HOST:-}
+    <<: *hardening
+    logging: *logging
+    deploy:
+      resources:
+        limits: { cpus: '${SERVER_CPUS:-1.5}', memory: '${SERVER_MEMORY:-512m}', pids: 128 }
+    depends_on:
+      mongo: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    # This machine only, for checks; people reach the API through the frontend port.
+    ports:
+      - '127.0.0.1:${API_PORT:-2009}:2005'
+    # backend reaches MongoDB; frontend is reached by Caddy and gives outbound access to Sarvam.
+    networks: [backend, frontend]
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2005/health/ready']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Alerts, WhatsApp, SLA jobs, retention, queue heartbeat. Run exactly one.
+  worker:
+    build: { context: ., target: worker }
+    image: voice-tickets-worker:production
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      WATI_API_URL: ${WATI_API_URL:-}
+      WATI_API_TOKEN: ${WATI_API_TOKEN:-}
+    <<: *hardening
+    logging: *logging
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 256m, pids: 64 }
+    depends_on:
+      mongo: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    # backend reaches MongoDB; frontend gives outbound access to WATI.
+    networks: [backend, frontend]
+
+  web:
+    build: { context: ., target: web }
+    image: voice-tickets-web:production
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://:1009}
+      CADDY_TLS_MODE: ${CADDY_TLS_MODE:-off}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-private_ranges}
+      CADDY_TLS: ${CADDY_TLS:-internal}
+    ports:
+      - '${WEB_BIND:-127.0.0.1}:${WEB_PORT:-1009}:1009'
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - ./deploy/certs:/certs:ro
+    depends_on:
+      server: { condition: service_healthy }
+    networks: [frontend]
+    logging: *logging
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 128m, pids: 64 }
+
+  # Virus check for attachments (clamd). Needs about 1.5 GB of memory for its signature database
+  # and outbound access for freshclam updates. Start with --profile scan and set CLAMAV_HOST=clamav.
+  clamav:
+    image: clamav/clamav:1.4
+    profiles: [scan]
+    restart: unless-stopped
+    volumes:
+      - clamav_db:/var/lib/clamav
+    networks: [backend, frontend]
+    logging: *logging
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits: { cpus: '1', memory: '${CLAMAV_MEMORY:-2g}', pids: 128 }
+    healthcheck:
+      test: ['CMD', 'clamdcheck.sh']
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+
+networks:
+  backend:
+    internal: true
+  frontend: {}
+  # Lets the host reach MongoDB on 127.0.0.1 (the backend network cannot publish ports). Without
+  # masquerading, a Linux host does not route MongoDB's own traffic out; Docker Desktop still does.
+  db_local:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: 'false'
+
+volumes:
+  mongo_data:
+  clamav_db:
+  caddy_data:
+  caddy_config:

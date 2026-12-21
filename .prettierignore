@@ -1,0 +1,10 @@
+node_modules
+dist
+package-lock.json
+deploy/Caddyfile
+server/test/fixtures
+e2e/report
+e2e/results
+# The development plan is kept exactly as written.
+docs/Voice_Ticket_Management_Development_Plan.md
+archive

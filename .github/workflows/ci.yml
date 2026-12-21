@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-defaults:
-  run:
-    working-directory: voice-ticket-system
-
 jobs:
   check:
     name: Lint, test and build
@@ -32,7 +28,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: voice-ticket-system/package-lock.json
+          cache-dependency-path: package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run lint
       - run: npm run format:check
@@ -58,7 +54,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: voice-ticket-system/package-lock.json
+          cache-dependency-path: package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
@@ -67,8 +63,8 @@ jobs:
         with:
           name: playwright-report
           path: |
-            voice-ticket-system/e2e/report
-            voice-ticket-system/e2e/results
+            e2e/report
+            e2e/results
           retention-days: 7
 
   images:
@@ -84,9 +80,12 @@ jobs:
           MONGO_APP_PASSWORD: ci
           JWT_SECRET: ci-only-placeholder-not-a-secret-0000
           SITE_ADDRESS: localhost
+          APP_PUBLIC_URL: https://helpdesk.example.org
+          DEFAULT_PASSWORD: ci-only-placeholder
         run: |
           docker compose -f compose.yaml config --quiet
           docker compose -f compose.staging.yaml config --quiet
+          docker compose -f compose.production.yaml config --quiet
       - run: docker build --target server -t voice-tickets-server:ci .
       - run: docker build --target worker -t voice-tickets-worker:ci .
       - run: docker build --target web -t voice-tickets-web:ci .

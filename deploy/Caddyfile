@@ -1,0 +1,62 @@
+# Reverse proxy for staging/production: HTTPS, security headers, static client, /api to the server.
+# SITE_ADDRESS, CADDY_TLS_MODE, CADDY_TLS and TRUSTED_PROXIES come from the deployment .env (see
+# .env.example and .env.production.example).
+{
+	servers {
+		# Whose X-Forwarded-For to believe: only a reverse proxy in front of this one.
+		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+		trusted_proxies_strict
+	}
+}
+
+# CADDY_TLS_MODE=on: Caddy serves HTTPS itself. off: a proxy in front of it does (plain HTTP here,
+# with SITE_ADDRESS=http://:<port>).
+(tls_on) {
+	tls {$CADDY_TLS:internal}
+}
+(tls_off) {
+}
+
+{$SITE_ADDRESS} {
+	import tls_{$CADDY_TLS_MODE:on}
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "microphone=(self), camera=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	handle /api/* {
+		# Audio uploads are capped at 10 MB by the API; allow a little for the multipart envelope.
+		request_body {
+			max_size 11MB
+		}
+		reverse_proxy server:2005 {
+			header_up X-Request-Id {http.request.uuid}
+			# One address, the person's own: the API trusts one proxy (TRUST_PROXY=1) and limits
+			# requests per address.
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	# Health checks stay internal to the container network.
+	handle /health/* {
+		respond 404
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
