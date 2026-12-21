@@ -16,4 +16,4 @@ while IFS= read -r line || [ -n "$line" ]; do
   printf '%s\n' "$line"
 done < .env.production.example > .env.part
 mv .env.part .env
-echo "Wrote .env (readable by you only). Now set APP_PUBLIC_URL, DEFAULT_PASSWORD and the vendor keys."
+echo "Wrote .env (readable by you only). Now set DEFAULT_PASSWORD and the vendor keys."

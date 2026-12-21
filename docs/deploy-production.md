@@ -14,7 +14,7 @@ Keep 2009 and 3009 closed in the firewall. HTTPS is required: browsers do not al
 
 - A Linux server with Docker Engine, the Compose plugin (2.24 or newer), Git, OpenSSL and GnuPG, and at least 3 GB of free memory.
 - Ports 1009, 2009 and 3009 free (`ss -ltn`).
-- A name for the helpdesk, such as `helpdesk.example.org`, pointing to the server, and an HTTPS certificate for it.
+- The name `tms.mapims.edu.in` pointing to the server, and Certbot with its Nginx plugin for the certificate.
 - The HR employee export (.xlsx or .csv).
 - The production Sarvam key, and the Gemini and WATI keys if those features will be used. Text tickets work without any of them.
 
@@ -25,44 +25,35 @@ Start with an **empty database**. Do not copy the development database: it holds
 ```sh
 cd /opt/voice-ticket-system            # the repository folder on the server
 bash deploy/scripts/init-env.sh        # writes .env with new random secrets
-nano .env                              # set APP_PUBLIC_URL, DEFAULT_PASSWORD and the vendor keys
+nano .env                              # set DEFAULT_PASSWORD and the vendor keys
 ```
 
 `.env` selects `compose.production.yaml`, so plain `docker compose` commands in this folder use the production setup. Where another document says `dc`, use `docker compose`.
 
-- `APP_PUBLIC_URL` is the address staff open, for example `https://helpdesk.example.org`.
+- `APP_PUBLIC_URL` is the address staff open. It is already set to `https://tms.mapims.edu.in`.
 - `DEFAULT_PASSWORD` is the first password of every imported employee. They must replace it before they can do anything else. Do not reuse the development one.
 - The database passwords are applied only when the database is first created. Changing them later is described in operations.md, "Rotating secrets".
 
 ## 3. HTTPS: choose one
 
-### A. Through the server's existing reverse proxy (the default)
+### A. Through the server's Nginx (the default)
 
-Port 1009 then answers on `127.0.0.1` only, and Nginx (or similar) provides HTTPS:
+Port 1009 then answers on `127.0.0.1` only, and Nginx provides HTTPS with a Let's Encrypt certificate. On 21 December 2026 `tms.mapims.edu.in` already pointed to a server running Nginx, but had no certificate of its own there: `https://` showed the certificate of another site.
 
-```nginx
-server {
-    listen 443 ssl;
-    server_name helpdesk.example.org;
-    ssl_certificate     /etc/ssl/helpdesk/fullchain.pem;
-    ssl_certificate_key /etc/ssl/helpdesk/privkey.pem;
+First check that no other Nginx site uses the name (`sudo nginx -T | grep -n "tms.mapims.edu.in"` prints nothing). Then:
 
-    client_max_body_size 11m;          # recordings and attachments
-
-    location / {
-        proxy_pass http://127.0.0.1:1009;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_read_timeout 60s;
-    }
-}
+```sh
+sudo cp deploy/nginx/tms.mapims.edu.in.conf /etc/nginx/sites-available/
+sudo ln -s /etc/nginx/sites-available/tms.mapims.edu.in.conf /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d tms.mapims.edu.in --redirect
 ```
 
-`X-Forwarded-For` must be set as shown; the request limits count per address.
+The other sites on the server are not changed. Certbot adds the certificate and the redirect from `http://` to the installed file, so do not copy the repository's file over it later.
 
 ### B. Directly on port 1009
 
-Staff open `https://helpdesk.example.org:1009`. Put the certificate and key in `deploy/certs/` as `cert.pem` and `key.pem`, replace the "A" lines in `.env` with the "B" lines given there, set `APP_PUBLIC_URL` to the address with `:1009`, and open port 1009 in the firewall.
+Staff open `https://tms.mapims.edu.in:1009`. Put the certificate and key in `deploy/certs/` as `cert.pem` and `key.pem`, replace the "A" lines in `.env` with the "B" lines given there, set `APP_PUBLIC_URL` to the address with `:1009`, and open port 1009 in the firewall.
 
 ## 4. Start
 
@@ -106,7 +97,7 @@ The order matters. If the service departments are added before the import, the i
 
 ## 7. Check
 
-- `https://helpdesk.example.org/` opens without a certificate warning.
+- `https://tms.mapims.edu.in/` opens without a certificate warning.
 - An employee signs in with the default password, has to choose their own, and can then send a ticket by typing and by voice.
 - From another computer, ports 2009 and 3009 do not answer.
 - **Settings → System status** says "All queues are moving".
