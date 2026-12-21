@@ -1,5 +1,5 @@
 // Rotates one account's password and ends that account's existing sessions.
-// Set SET_PASSWORD_EMPLOYEE_ID and SET_PASSWORD (12+ characters) in the shell,
+// Set SET_PASSWORD_EMPLOYEE_ID and SET_PASSWORD (6+ characters) in the shell,
 // run `npm run set-password`, then clear the variables.
 import { runScript } from './cli.js';
 import { Employee } from './models.js';

@@ -15,7 +15,7 @@ import { AuditPage } from './admin/AuditPage.jsx';
 import { SettingsPage } from './admin/SettingsPage.jsx';
 import { NotificationsPage } from './admin/NotificationsPage.jsx';
 import { AccountPage } from './pages/AccountPage.jsx';
-import { ContactPage } from './pages/Profile.jsx';
+import { DetailsPopup } from './pages/Profile.jsx';
 import { MfaRequiredPage } from './pages/TwoStep.jsx';
 import { EmployeesPage } from './admin/EmployeesPage.jsx';
 import { DepartmentsPage } from './admin/DepartmentsPage.jsx';
@@ -275,22 +275,6 @@ function App() {
       />
     );
 
-  // Ask for a WhatsApp number once per sign-in; "Later" goes straight on, so nobody with an urgent
-  // problem is held up.
-  if (user.contactNeeded && !contactLater)
-    return (
-      <ContactPage
-        api={api}
-        user={user}
-        t={t}
-        onLanguage={setLanguage}
-        onDone={() => {
-          sessionStorage.setItem(CONTACT_LATER_KEY, '1');
-          setContactLater(true);
-        }}
-      />
-    );
-
   const isAdmin = user.role === 'ADMIN';
   // The departments' staff see their departments' tickets; anyone keeps the queue while they
   // still hold a ticket they picked up.
@@ -446,6 +430,20 @@ function App() {
           <span className="nav-label">{t('menu')}</span>
         </button>
       </nav>
+
+      {/* Their details, asked for once per sign-in; "Later" goes straight on, so nobody with an
+          urgent problem is held up. */}
+      {user.contactNeeded && !contactLater && (
+        <DetailsPopup
+          api={api}
+          user={user}
+          t={t}
+          onDone={() => {
+            sessionStorage.setItem(CONTACT_LATER_KEY, '1');
+            setContactLater(true);
+          }}
+        />
+      )}
     </div>
   );
 }

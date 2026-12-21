@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from './common.jsx';
+import { PasswordField } from './PasswordField.jsx';
 import { ProfileForm } from './Profile.jsx';
 import { TwoStepSettings } from './TwoStep.jsx';
 
@@ -122,40 +123,31 @@ export function AccountPage({ api, user, t, onSession }) {
       <ProfileForm api={api} t={t} onSaved={() => setProfileVersion((v) => v + 1)} />
       <h3>{t('changePassword')}</h3>
       <form onSubmit={submit} className="narrow-form">
-        <label>
-          {t('currentPassword')}
-          <input
-            required
-            type="password"
-            autoComplete="current-password"
-            value={form.currentPassword}
-            onChange={set('currentPassword')}
-          />
-        </label>
-        <label>
-          {t('newPassword')}
-          <input
-            required
-            type="password"
-            minLength="12"
-            autoComplete="new-password"
-            aria-describedby="account-password-rule"
-            value={form.newPassword}
-            onChange={set('newPassword')}
-          />
-        </label>
+        <PasswordField
+          t={t}
+          label={t('currentPassword')}
+          autoComplete="current-password"
+          value={form.currentPassword}
+          onChange={set('currentPassword')}
+        />
+        <PasswordField
+          t={t}
+          label={t('newPassword')}
+          minLength="6"
+          autoComplete="new-password"
+          aria-describedby="account-password-rule"
+          value={form.newPassword}
+          onChange={set('newPassword')}
+        />
         <small id="account-password-rule">{t('passwordRule')}</small>
-        <label>
-          {t('confirmPassword')}
-          <input
-            required
-            type="password"
-            minLength="12"
-            autoComplete="new-password"
-            value={form.confirm}
-            onChange={set('confirm')}
-          />
-        </label>
+        <PasswordField
+          t={t}
+          label={t('confirmPassword')}
+          minLength="6"
+          autoComplete="new-password"
+          value={form.confirm}
+          onChange={set('confirm')}
+        />
         {result.text && (
           <p className={result.error ? 'error' : 'notice'} role={result.error ? 'alert' : 'status'}>
             {result.text}

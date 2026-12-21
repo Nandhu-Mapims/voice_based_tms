@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createApi } from '../api.js';
 import { LANGUAGES } from '../i18n.js';
 import { Icon } from '../icons.jsx';
+import { PasswordField } from './PasswordField.jsx';
 import { MfaCodeStep } from './TwoStep.jsx';
 
 const publicApi = createApi('');
@@ -25,7 +26,7 @@ export function LanguagePicker({ t, onChange }) {
   );
 }
 
-export function SignInFrame({ t, onLanguage, title, intro, notice, children }) {
+function SignInFrame({ t, onLanguage, title, intro, notice, children }) {
   return (
     <div className="login-page">
       <aside className="login-hero">
@@ -145,16 +146,13 @@ export function LoginPage({ t, onLanguage, onSignedIn, notice }) {
             onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
           />
         </label>
-        <label>
-          {t('password')}
-          <input
-            required
-            type="password"
-            autoComplete="current-password"
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-          />
-        </label>
+        <PasswordField
+          t={t}
+          label={t('password')}
+          autoComplete="current-password"
+          value={form.password}
+          onChange={(e) => setForm({ ...form, password: e.target.value })}
+        />
         {error && (
           <p className="error" role="alert">
             {error}
@@ -205,31 +203,25 @@ export function ChoosePasswordPage({ api, user, t, onLanguage, onSession, onSign
         {user.name} · {user.employeeId}
       </p>
       <form onSubmit={submit}>
-        <label>
-          {t('newPassword')}
-          <input
-            required
-            autoFocus
-            type="password"
-            minLength="12"
-            autoComplete="new-password"
-            aria-describedby="password-rule"
-            value={form.newPassword}
-            onChange={set('newPassword')}
-          />
-        </label>
+        <PasswordField
+          t={t}
+          label={t('newPassword')}
+          autoFocus
+          minLength="6"
+          autoComplete="new-password"
+          aria-describedby="password-rule"
+          value={form.newPassword}
+          onChange={set('newPassword')}
+        />
         <small id="password-rule">{t('passwordRule')}</small>
-        <label>
-          {t('confirmPassword')}
-          <input
-            required
-            type="password"
-            minLength="12"
-            autoComplete="new-password"
-            value={form.confirm}
-            onChange={set('confirm')}
-          />
-        </label>
+        <PasswordField
+          t={t}
+          label={t('confirmPassword')}
+          minLength="6"
+          autoComplete="new-password"
+          value={form.confirm}
+          onChange={set('confirm')}
+        />
         {error && (
           <p className="error" role="alert">
             {error}

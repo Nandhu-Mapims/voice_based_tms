@@ -8,7 +8,10 @@ import bcrypt from 'bcryptjs';
 
 const scrypt = promisify(crypto.scrypt);
 
-export const MIN_PASSWORD_LENGTH = 12;
+// Six at the hospital's request (December 2026); the lockout is what slows guessing.
+export const MIN_PASSWORD_LENGTH = 6;
+// The first admin, created on the server.
+export const MIN_BOOTSTRAP_PASSWORD_LENGTH = 12;
 const LOG_N = 15;
 const R = 8;
 const P = 3;
@@ -16,8 +19,8 @@ const KEY_BYTES = 32;
 const PREFIX = `scrypt$${LOG_N}$${R}$${P}$`;
 const options = (logN, r, p) => ({ N: 2 ** logN, r, p, maxmem: 256 * 2 ** logN * r + 1024 * 1024 });
 
-export function isAcceptablePassword(password) {
-  return typeof password === 'string' && password.length >= MIN_PASSWORD_LENGTH;
+export function isAcceptablePassword(password, minLength = MIN_PASSWORD_LENGTH) {
+  return typeof password === 'string' && password.length >= minLength;
 }
 
 export async function hashPassword(password) {

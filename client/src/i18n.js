@@ -33,7 +33,7 @@ const en = {
   newPassword: 'New password',
   confirmPassword: 'Type the new password again',
   passwordRule:
-    'At least 12 characters. A short sentence is easy to remember. Do not use your employee ID.',
+    'At least 6 characters. Longer is safer: a short sentence is easy to remember. Do not use your employee ID.',
   passwordsDiffer: 'The two passwords are different.',
   savePassword: 'Save password and continue',
   sessionExpired: 'Your session has ended. Please sign in again. Your unsent issue is still saved.',
@@ -248,20 +248,21 @@ const en = {
   cancelTicket: 'Cancel ticket',
   cancelReason: 'Why are you cancelling it?',
 
-  contactTitle: 'Your WhatsApp number',
-  contactIntro:
-    'So the helpdesk can reach you about your tickets. You can change it later under My account.',
+  detailsTitle: 'Complete your details',
+  detailsIntro:
+    'So the helpdesk can reach you about your tickets. You can change them later under My account.',
   whatsappNumber: 'WhatsApp number',
-  newWhatsappNumber: 'New WhatsApp number',
-  otherWhatsappNumber: 'Or enter a different WhatsApp number',
+  confirmOnRecordHint:
+    'On record: {phone}. Leave the box empty if this is your WhatsApp number, or type another.',
   mobilePlaceholder: '10-digit mobile number',
-  saveNumber: 'Save number',
   later: 'Later',
+  showPassword: 'Show password',
+  hidePassword: 'Hide password',
   yourDetails: 'Your details',
   yourDetailsIntro:
     'Your name and department come from HR. If they are wrong, tell HR or the helpdesk admin.',
   keepNumberHint: 'Now: {phone}. Leave empty to keep it.',
-  email: 'Email',
+  emailOptional: 'Email (if you have one)',
   designation: 'Designation',
   saveDetails: 'Save details',
   accountTitle: 'My account',
@@ -383,7 +384,7 @@ const ta = {
   newPassword: 'புதிய கடவுச்சொல்',
   confirmPassword: 'புதிய கடவுச்சொல்லை மீண்டும் உள்ளிடவும்',
   passwordRule:
-    'குறைந்தது 12 எழுத்துகள். ஒரு சிறு வாக்கியம் நினைவில் வைக்க எளிது. பணியாளர் எண்ணைப் பயன்படுத்த வேண்டாம்.',
+    'குறைந்தது 6 எழுத்துகள். நீளமானது பாதுகாப்பானது: ஒரு சிறு வாக்கியம் நினைவில் வைக்க எளிது. பணியாளர் எண்ணைப் பயன்படுத்த வேண்டாம்.',
   passwordsDiffer: 'இரண்டு கடவுச்சொற்களும் வேறுபடுகின்றன.',
   savePassword: 'கடவுச்சொல்லைச் சேமித்துத் தொடர்க',
   sessionExpired: 'உங்கள் அமர்வு முடிந்தது. மீண்டும் உள்நுழையவும். அனுப்பாத புகார் சேமிக்கப்பட்டுள்ளது.',
@@ -599,20 +600,21 @@ const ta = {
   cancelTicket: 'டிக்கெட்டை ரத்து செய்',
   cancelReason: 'ஏன் ரத்து செய்கிறீர்கள்?',
 
-  contactTitle: 'உங்கள் வாட்ஸ்அப் எண்',
-  contactIntro:
+  detailsTitle: 'உங்கள் விவரங்களை நிரப்பவும்',
+  detailsIntro:
     'உங்கள் டிக்கெட்டுகள் பற்றி உதவி மையம் உங்களைத் தொடர்புகொள்ள. பின்னர் “என் கணக்கு” பக்கத்தில் மாற்றலாம்.',
   whatsappNumber: 'வாட்ஸ்அப் எண்',
-  newWhatsappNumber: 'புதிய வாட்ஸ்அப் எண்',
-  otherWhatsappNumber: 'அல்லது வேறு வாட்ஸ்அப் எண்ணை உள்ளிடவும்',
+  confirmOnRecordHint:
+    'பதிவில் உள்ள எண்: {phone}. இது உங்கள் வாட்ஸ்அப் எண் என்றால் காலியாக விடவும்; இல்லையெனில் வேறு எண்ணை உள்ளிடவும்.',
   mobilePlaceholder: '10 இலக்க கைபேசி எண்',
-  saveNumber: 'எண்ணைச் சேமி',
   later: 'பிறகு',
+  showPassword: 'கடவுச்சொல்லைக் காட்டு',
+  hidePassword: 'கடவுச்சொல்லை மறை',
   yourDetails: 'உங்கள் விவரங்கள்',
   yourDetailsIntro:
     'உங்கள் பெயரும் துறையும் HR பதிவிலிருந்து வருகின்றன. தவறாக இருந்தால், HR அல்லது உதவி மைய நிர்வாகியிடம் சொல்லவும்.',
   keepNumberHint: 'தற்போது: {phone}. மாற்ற வேண்டாம் என்றால் காலியாக விடவும்.',
-  email: 'மின்னஞ்சல்',
+  emailOptional: 'மின்னஞ்சல் (இருந்தால்)',
   designation: 'பதவி',
   saveDetails: 'விவரங்களைச் சேமி',
   accountTitle: 'என் கணக்கு',

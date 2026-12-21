@@ -171,7 +171,8 @@ export function identityRoutes({ config, requireAuth, loginLimiters }) {
     wrap(async (req, res) => res.json(profile(req.employee))),
   );
 
-  // { phone?, email?, designation? }: only what is sent changes.
+  // { phone?, confirmPhone?, email?, designation? }: only what is sent changes. confirmPhone says
+  // the number on record is their WhatsApp number.
   router.patch(
     '/me/profile',
     requireAuth,
@@ -187,7 +188,8 @@ export function identityRoutes({ config, requireAuth, loginLimiters }) {
           phoneVerifiedBy: 'SELF',
         });
         if (phone.value !== employee.phone) updates.phoneSource = 'SELF';
-      }
+      } else if (body.confirmPhone === true && employee.phone && !employee.phoneVerified)
+        Object.assign(updates, { phoneVerified: true, phoneVerifiedBy: 'SELF' });
       if (body.email !== undefined) {
         const email = normalizeEmail(body.email);
         if (email.invalid) throw new HttpError(400, 'Email is not valid');

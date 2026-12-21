@@ -2,6 +2,7 @@
 // turning it off. Admins must use it when the server requires it (user.mfa.required).
 import { useEffect, useState } from 'react';
 import { errorText } from './common.jsx';
+import { PasswordField } from './PasswordField.jsx';
 
 function CodeInput({ t, value, onChange, id }) {
   return (
@@ -182,16 +183,13 @@ export function TwoStepSettings({ api, user, t, onSession }) {
       )}
       {enabled && !user.mfa.required && (
         <form className="narrow-form" onSubmit={turnOff}>
-          <label>
-            {t('currentPassword')}
-            <input
-              required
-              type="password"
-              autoComplete="current-password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
-          </label>
+          <PasswordField
+            t={t}
+            label={t('currentPassword')}
+            autoComplete="current-password"
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+          />
           <CodeInput
             t={t}
             id="mfa-off-code"

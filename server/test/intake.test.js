@@ -16,8 +16,8 @@ test('only the configured default password counts as the default, compared exact
 
 test('a new password must be long enough and must not contain the employee ID', () => {
   const employee = { employeeId: 'MAP1001' };
-  assert.throws(() => checkNewPassword('short', employee), /12 to 200/);
-  assert.throws(() => checkNewPassword('x'.repeat(201), employee), /12 to 200/);
+  assert.throws(() => checkNewPassword('short', employee), /6 to 200/);
+  assert.throws(() => checkNewPassword('x'.repeat(201), employee), /6 to 200/);
   assert.throws(() => checkNewPassword('my-map1001-password', employee), /employee ID/);
   assert.doesNotThrow(() => checkNewPassword('correct horse battery', employee));
   // Very short IDs are not checked, or most passwords would be refused.

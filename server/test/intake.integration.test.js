@@ -90,7 +90,7 @@ test(
 
     const weak = await choosePassword(limited, 'short');
     assert.equal(weak.status, 400);
-    assert.match(weak.data.error, /12 to 200/);
+    assert.match(weak.data.error, /6 to 200/);
     const same = await choosePassword(limited);
     assert.equal(same.status, 200, JSON.stringify(same.data));
     tokens.anitha = same.data.token;
@@ -123,6 +123,11 @@ test(
     assert.equal((await api.call('GET', '/me', { token })).data.contactNeeded, true);
     for (const body of [{ phone: '123' }, { phone: '' }, { email: 'x' }, { designation: 5 }])
       assert.equal((await patch(body)).status, 400, JSON.stringify(body));
+
+    // Confirming needs a number on record.
+    assert.equal((await patch({ confirmPhone: true })).data.phoneVerified, false);
+    await Employee.updateOne({ _id: ids.anitha }, { $set: { phone: '+919000000001' } });
+    assert.equal((await patch({ confirmPhone: true })).data.phoneVerified, true);
 
     const before = await Employee.findById(ids.anitha).lean();
     const saved = await patch({

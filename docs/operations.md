@@ -59,7 +59,7 @@ A failed commit can be previewed and committed again, because each step is match
 New and imported employees have no password of their own. They sign in with the shared default password and must choose their own before anything else.
 
 1. Set `DEFAULT_PASSWORD` (8–200 characters) on the server. Without it, accounts without their own password cannot sign in. Tell staff the default in person or in a closed channel, never on a notice board.
-2. The employee signs in with their employee ID and the default password, and the helpdesk asks them to choose their own (at least 12 characters, not the default). Nothing else works until they have.
+2. The employee signs in with their employee ID and the default password, and the helpdesk asks them to choose their own (at least 6 characters, not the default). Nothing else works until they have.
 3. For a forgotten password, check the person's identity first, then press **Reset to default password** on their page with a reason. Their sessions end, and they choose a new password at the next sign-in. Admins with two-step sign-in still need their authenticator code.
 4. Exceptions shows how many active employees are still on the default password. Anyone who knows the default and their employee ID can sign in as them, so follow up on that number, and change `DEFAULT_PASSWORD` if it leaks.
 5. A locked account (too many wrong passwords) unlocks by itself after `LOGIN_LOCKOUT_MINUTES`, or from the employee's page with a reason.
