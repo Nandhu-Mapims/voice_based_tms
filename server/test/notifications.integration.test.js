@@ -162,8 +162,11 @@ test(
     // The submission receipt is a WhatsApp message only, and WhatsApp is off.
     assert.deepEqual(await alerts('EMP1'), []);
     assert.equal((await whatsapp()).length, 0);
-    const stored = await Ticket.findById(ticket._id).lean();
-    assert.ok(!stored.events.some((e) => e.outbox === 'PENDING'), 'outbox records are done');
+    // Dispatch writes the alert rows first and marks the records done just after.
+    await eventually(async () => {
+      const stored = await Ticket.findById(ticket._id).lean();
+      return !stored.events.some((e) => e.outbox === 'PENDING');
+    }, 'outbox records to be marked done');
 
     await act(ticket._id, 'ITA', 'TAKE');
     const started = await eventually(async () => {
