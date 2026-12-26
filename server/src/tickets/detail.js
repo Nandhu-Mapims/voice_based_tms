@@ -6,6 +6,7 @@ import { slaPolicy } from '../sla/policy.js';
 import { slaView } from '../sla/service.js';
 import { relationTo, sameId, workAccess } from './access.js';
 import { allowedActions } from './workflow.js';
+import { ticketRecordings } from '../speech/recordings.js';
 
 export const RESTRICTED_TEXT = 'Restricted ticket: only the receiving department can read it.';
 
@@ -146,6 +147,10 @@ export async function ticketDetail(ticket, relation, employee, now = new Date())
     restricted: Boolean(data.restricted),
     masked,
     description: masked ? RESTRICTED_TEXT : data.description,
+    summary: masked ? null : (data.summary ?? null),
+    translation: masked ? null : (data.translation ?? null),
+    // The employee's own voice, in the order spoken: played on the ticket page.
+    recordings: masked ? [] : await ticketRecordings(data),
     languageCode: data.languageCode,
     location: masked ? null : data.location,
     startedWhen: masked ? null : data.startedWhen,
@@ -223,7 +228,9 @@ export async function ticketDetail(ticket, relation, employee, now = new Date())
     messages: masked
       ? []
       : (data.messages ?? [])
-          .filter((m) => !(publicOnly && m.internal))
+          // Internal notes never reach whoever raised the ticket, even when they are on the
+          // department's staff or an admin (user decision, December 2026).
+          .filter((m) => !((publicOnly || relation.requester) && m.internal))
           .map(({ _id, at, kind, body, internal, by }) => ({
             _id,
             at,
@@ -246,8 +253,9 @@ export async function ticketDetail(ticket, relation, employee, now = new Date())
     canRoute:
       relation.admin &&
       ['TRIAGE', 'ASSIGNED', 'IN_PROGRESS', 'INFO_REQUESTED'].includes(data.status),
-    // Only the people handling the ticket see its priority, clocks and how it was routed.
-    priority: publicOnly ? undefined : (data.priority ?? 'NORMAL'),
+    // The priority is the employee's own choice on the form (user decision, December 2026), so
+    // they see it too; only the people handling the ticket see the clocks and the routing.
+    priority: data.priority ?? 'NORMAL',
     sla: publicOnly ? undefined : slaView(ticket, now),
     routingInfo: publicOnly ? undefined : routingInfo(data.routingDetail, data.routing, masked),
   };

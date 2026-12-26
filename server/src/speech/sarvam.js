@@ -8,6 +8,27 @@ export const SPEECH_LANGUAGES = ['ta-IN', 'en-IN', 'unknown'];
 export const SPEECH_MODES = ['transcribe', 'codemix'];
 export const MAX_KEYTERMS = 50;
 export const MAX_KEYTERM_LENGTH = 64;
+// Word timings (`timestamp_granularity=word`) exist only on saaras:v4 in these modes; they let
+// the ticket page highlight each word as the recording plays.
+const WORD_TIMING_MODES = ['transcribe', 'codemix', 'verbatim', 'translit'];
+export const MAX_TIMED_WORDS = 600;
+
+/** Sarvam's word timings as `[{ text, start, end }]` (seconds; null when untimed), or null. */
+export function wordTimings(body) {
+  const list = Array.isArray(body?.words)
+    ? body.words
+    : Array.isArray(body?.timestamps?.words) && typeof body.timestamps.words[0] === 'object'
+      ? body.timestamps.words
+      : null;
+  if (!list) return null;
+  const time = (value) =>
+    Number.isFinite(value) && value >= 0 ? Math.round(value * 1000) / 1000 : null;
+  const words = list
+    .filter((w) => w && typeof w.text === 'string' && w.text.trim())
+    .slice(0, MAX_TIMED_WORDS)
+    .map((w) => ({ text: w.text.trim().slice(0, 100), start: time(w.start), end: time(w.end) }));
+  return words.length ? words : null;
+}
 
 const BASE_BACKOFF_MS = 400;
 const MAX_WAIT_MS = 4000;
@@ -60,7 +81,9 @@ export function createSarvamClient(
   settings,
   { fetchImpl = fetch, sleep = delay, random = Math.random } = {},
 ) {
-  function buildForm({ audio, mediaType, extension, languageCode, mode, keyterms }) {
+  const timingsFor = (mode) => settings.model === 'saaras:v4' && WORD_TIMING_MODES.includes(mode);
+
+  function buildForm({ audio, mediaType, extension, languageCode, mode, keyterms }, timings) {
     const form = new FormData();
     form.append('file', new Blob([audio], { type: mediaType }), `recording.${extension}`);
     form.append('model', settings.model);
@@ -68,16 +91,18 @@ export function createSarvamClient(
     form.append('mode', mode);
     if (keyterms?.length && settings.model === 'saaras:v4')
       form.append('keyterms', JSON.stringify(keyterms.slice(0, MAX_KEYTERMS)));
+    if (timings) form.append('timestamp_granularity', 'word');
     return form;
   }
 
   /**
    * Transcribes one recording, retrying transient failures with backoff within a fixed budget.
-   * @returns {Promise<{ transcript: string, languageCode: string|null, languageProbability: number|null, requestId: string|null, attempts: number }>}
+   * @returns {Promise<{ transcript: string, words: Array|null, languageCode: string|null, languageProbability: number|null, requestId: string|null, attempts: number }>}
    */
   async function transcribe(request) {
     if (!settings.apiKey) throw new SpeechError('NOT_CONFIGURED', 'Sarvam API key is not set');
     const deadline = Date.now() + settings.timeoutMs * 2;
+    let timings = timingsFor(request.mode);
     for (let attempt = 1; ; attempt++) {
       let failure;
       let wait = null;
@@ -87,7 +112,7 @@ export function createSarvamClient(
         const response = await fetchImpl(settings.url ?? SARVAM_URL, {
           method: 'POST',
           headers: { 'api-subscription-key': settings.apiKey },
-          body: buildForm(request),
+          body: buildForm(request, timings),
           signal: AbortSignal.timeout(Math.min(settings.timeoutMs, remaining)),
         });
         const body = await response.json().catch(() => null);
@@ -99,11 +124,17 @@ export function createSarvamClient(
             });
           return {
             transcript: body.transcript.trim(),
+            words: timings ? wordTimings(body) : null,
             languageCode: body.language_code ?? null,
             languageProbability: body.language_probability ?? null,
             requestId: body.request_id ?? null,
             attempts: attempt,
           };
+        }
+        // Word timings are a nicety: if Sarvam refuses the request with them, ask once without.
+        if (response.status === 400 && timings) {
+          timings = false;
+          continue;
         }
         const { kind, retryable, code } = classifySarvamError(response.status, body);
         failure = { kind, retryable, status: response.status, code };

@@ -2,7 +2,16 @@ import { useEffect, useState } from 'react';
 import { errorText } from './common.jsx';
 import { PasswordField } from './PasswordField.jsx';
 import { ProfileForm } from './Profile.jsx';
+import { RatingSummary, StarsView } from './Ratings.jsx';
 import { TwoStepSettings } from './TwoStep.jsx';
+
+const initials = (name = '') =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('') || '?';
 
 /** The employee's mobile number for WhatsApp alerts: confirm it, or opt out. */
 function WhatsappSettings({ api, t, version }) {
@@ -87,6 +96,15 @@ export function AccountPage({ api, user, t, onSession }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState({ text: '', error: false });
   const [profileVersion, setProfileVersion] = useState(0);
+  // Stars on tickets this person resolved; shown only to someone who has some.
+  const [ratings, setRatings] = useState(null);
+  useEffect(() => {
+    api
+      .get('/me/ratings')
+      .then(setRatings)
+      .catch(() => setRatings(null));
+  }, [api]);
+  const rated = ratings?.count > 0;
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value });
 
   async function submit(event) {
@@ -110,57 +128,103 @@ export function AccountPage({ api, user, t, onSession }) {
   }
 
   return (
-    <section className="panel" aria-labelledby="account-title">
-      <h2 id="account-title">{t('accountTitle')}</h2>
-      <dl className="facts">
-        <dt>{t('you')}</dt>
-        <dd>{user.name}</dd>
-        <dt>{t('employeeId')}</dt>
-        <dd>{user.employeeId}</dd>
-        <dt>{t('homeDepartment')}</dt>
-        <dd>{user.department ?? '—'}</dd>
-      </dl>
-      <ProfileForm api={api} t={t} onSaved={() => setProfileVersion((v) => v + 1)} />
-      <h3>{t('changePassword')}</h3>
-      <form onSubmit={submit} className="narrow-form">
-        <PasswordField
-          t={t}
-          label={t('currentPassword')}
-          autoComplete="current-password"
-          value={form.currentPassword}
-          onChange={set('currentPassword')}
-        />
-        <PasswordField
-          t={t}
-          label={t('newPassword')}
-          minLength="6"
-          autoComplete="new-password"
-          aria-describedby="account-password-rule"
-          value={form.newPassword}
-          onChange={set('newPassword')}
-        />
-        <small id="account-password-rule">{t('passwordRule')}</small>
-        <PasswordField
-          t={t}
-          label={t('confirmPassword')}
-          minLength="6"
-          autoComplete="new-password"
-          value={form.confirm}
-          onChange={set('confirm')}
-        />
-        {result.text && (
-          <p className={result.error ? 'error' : 'notice'} role={result.error ? 'alert' : 'status'}>
-            {result.text}
-          </p>
+    <section className="account" aria-labelledby="account-title">
+      <div className="panel account-head">
+        <span className="account-avatar" aria-hidden="true">
+          {initials(user.name)}
+        </span>
+        <div className="account-who">
+          <h2 id="account-title">{t('accountTitle')}</h2>
+          <dl className="account-facts">
+            <div>
+              <dt>{t('you')}</dt>
+              <dd>{user.name}</dd>
+            </div>
+            <div>
+              <dt>{t('employeeId')}</dt>
+              <dd>{user.employeeId}</dd>
+            </div>
+            {user.department && (
+              <div>
+                <dt>{t('homeDepartment')}</dt>
+                <dd>{user.department}</dd>
+              </div>
+            )}
+          </dl>
+        </div>
+        {rated && (
+          <div className="account-score">
+            <strong>{ratings.average.toFixed(1)}</strong>
+            <span>
+              <StarsView value={ratings.average} label={t('ratingOf', { n: ratings.average })} />
+              <small>
+                {ratings.count === 1 ? t('ratingsOne') : t('ratingsMany', { n: ratings.count })}
+              </small>
+            </span>
+          </div>
         )}
-        <button disabled={busy}>{t('changePassword')}</button>
-      </form>
-      {/* Optional two-step sign-in is not offered; the section stays only for someone who already
-          has it on (to turn it off) or an admin the server requires it of. */}
-      {(user.mfa?.enabled || user.mfa?.required) && (
-        <TwoStepSettings api={api} user={user} t={t} onSession={onSession} />
-      )}
-      <WhatsappSettings api={api} t={t} version={profileVersion} />
+      </div>
+      <div className="account-grid">
+        <section className="panel account-card">
+          <ProfileForm api={api} t={t} onSaved={() => setProfileVersion((v) => v + 1)} />
+        </section>
+        <section className="panel account-card">
+          <h3>{t('changePassword')}</h3>
+          <form onSubmit={submit}>
+            <PasswordField
+              t={t}
+              label={t('currentPassword')}
+              autoComplete="current-password"
+              value={form.currentPassword}
+              onChange={set('currentPassword')}
+            />
+            <PasswordField
+              t={t}
+              label={t('newPassword')}
+              minLength="6"
+              autoComplete="new-password"
+              aria-describedby="account-password-rule"
+              value={form.newPassword}
+              onChange={set('newPassword')}
+            />
+            <small id="account-password-rule">{t('passwordRule')}</small>
+            <PasswordField
+              t={t}
+              label={t('confirmPassword')}
+              minLength="6"
+              autoComplete="new-password"
+              value={form.confirm}
+              onChange={set('confirm')}
+            />
+            {result.text && (
+              <p
+                className={result.error ? 'error' : 'notice'}
+                role={result.error ? 'alert' : 'status'}
+              >
+                {result.text}
+              </p>
+            )}
+            <button disabled={busy}>{t('changePassword')}</button>
+          </form>
+        </section>
+        {rated && (
+          <section className="panel account-card">
+            <h3>{t('ratingsTitle')}</h3>
+            <p>{t('ratingsIntro')}</p>
+            <RatingSummary t={t} ratings={ratings} />
+          </section>
+        )}
+        <section className="panel account-card">
+          <WhatsappSettings api={api} t={t} version={profileVersion} />
+        </section>
+        {/* Optional two-step sign-in is not offered; the section stays only for someone who
+            already has it on (to turn it off) or an admin the server requires it of. */}
+        {(user.mfa?.enabled || user.mfa?.required) && (
+          <section className="panel account-card">
+            <TwoStepSettings api={api} user={user} t={t} onSession={onSession} />
+          </section>
+        )}
+      </div>
     </section>
   );
 }

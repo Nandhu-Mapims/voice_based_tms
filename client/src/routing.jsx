@@ -14,10 +14,17 @@ export const REASON_TEXT = {
 
 export const PRIORITY_LABELS = { NORMAL: 'Normal', HIGH: 'High', URGENT: 'Urgent' };
 
-export function PriorityBadge({ priority }) {
-  if (!priority || priority === 'NORMAL') return null;
+/** The translation key of a priority's name ("priorityHigh"). */
+export const priorityKey = (priority) =>
+  `priority${priority.charAt(0)}${priority.slice(1).toLowerCase()}`;
+
+/** Priority as a badge; Normal only with `showNormal`. With `t`, the name is translated. */
+export function PriorityBadge({ priority, t, showNormal = false }) {
+  if (!priority || (priority === 'NORMAL' && !showNormal)) return null;
   return (
-    <span className={`badge priority-${priority.toLowerCase()}`}>{PRIORITY_LABELS[priority]}</span>
+    <span className={`badge priority-${priority.toLowerCase()}`}>
+      {t ? t(priorityKey(priority)) : PRIORITY_LABELS[priority]}
+    </span>
   );
 }
 

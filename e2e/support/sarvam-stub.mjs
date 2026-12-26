@@ -21,9 +21,18 @@ http
       }
       calls += 1;
       if (mode === 'error') return json(503, { error: { message: 'Service unavailable' } });
+      // Word timings when asked (timestamp_granularity=word): 0.15 s a word from the start.
+      const timed = Buffer.concat(chunks).includes('name="timestamp_granularity"');
       json(200, {
         request_id: `e2e-${calls}`,
         transcript: TRANSCRIPT,
+        ...(timed && {
+          words: TRANSCRIPT.split(' ').map((text, i) => ({
+            text,
+            start: i * 0.15,
+            end: i * 0.15 + 0.14,
+          })),
+        }),
         language_code: 'en-IN',
         language_probability: 0.95,
       });

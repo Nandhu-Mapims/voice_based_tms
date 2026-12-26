@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import { Category, Department, RoutingRuleset, Setting } from '../models.js';
 import { askClassifier } from './classifier.js';
-import { compileRules, routeText } from './engine.js';
+import { compileRules, PRIORITIES, routeText } from './engine.js';
 import { staffedDepartments } from './staff.js';
 import { DEFAULT_ROUTING_SETTINGS } from './settings.js';
 import { saveSetting } from '../settings/store.js';
@@ -321,6 +321,16 @@ export async function suggestForText(text, { classifier, logger, allowClassifier
     result.emergency.length || ai?.emergency
       ? { terms: result.emergency, ai: Boolean(ai?.emergency) }
       : null;
+  // The same priority a ticket with this text would get; the form preselects it.
+  const priority = {
+    level: emergency ? 'URGENT' : result.priority,
+    reasons:
+      ai?.emergency && !result.emergency.length
+        ? [...result.priorityReasons, 'Emergency (AI classifier)']
+        : result.priorityReasons,
+    // An emergency stays urgent whatever the employee picks.
+    locked: Boolean(emergency),
+  };
   return {
     department,
     category,
@@ -329,7 +339,33 @@ export async function suggestForText(text, { classifier, logger, allowClassifier
     more,
     location,
     emergency,
+    priority,
     asked: Boolean(ai),
+    // The AI was asked and did not answer (busy, slow): the form asks once more a little later.
+    aiUnavailable: ai?.problem === 'ERROR',
+  };
+}
+
+/**
+ * The employee's priority from the form. They may raise or lower what the rules worked out, except
+ * that a ticket that sounds like an emergency stays URGENT. The rules' priority and reasons are
+ * kept in routingDetail; the SLA targets follow the priority set here.
+ */
+export function employeePriority(route, chosen) {
+  if (!chosen || !PRIORITIES.includes(chosen)) return route;
+  const suggested = route.priority ?? 'NORMAL';
+  const emergency = Boolean(route.routingDetail?.emergency);
+  const priority = emergency ? 'URGENT' : chosen;
+  const reasons = route.routingDetail?.priorityReasons ?? [];
+  return {
+    ...route,
+    priority,
+    routingDetail: {
+      ...route.routingDetail,
+      priorityChoice: { suggested, chosen },
+      priorityReasons:
+        priority === suggested ? reasons : [...reasons, `Set to ${priority} by the employee`],
+    },
   };
 }
 

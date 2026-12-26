@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PRIORITY_LABELS } from '../routing.jsx';
+import { Reveal } from '../pages/common.jsx';
 
 const EMPTY = {
   code: '',
@@ -101,117 +102,119 @@ export function CategoriesPage({ api, notify }) {
       </p>
 
       {editing && (
-        <form className="detail" onSubmit={save}>
-          <h3>{editing === 'new' ? 'New category' : `Edit ${form.code}`}</h3>
-          <div className="grid2">
-            {editing === 'new' && (
+        <Reveal key={editing}>
+          <form className="detail" onSubmit={save}>
+            <h3>{editing === 'new' ? 'New category' : `Edit ${form.code}`}</h3>
+            <div className="grid2">
+              {editing === 'new' && (
+                <label>
+                  Code
+                  <input
+                    required
+                    value={form.code}
+                    onChange={(e) => setForm({ ...form, code: e.target.value })}
+                  />
+                </label>
+              )}
               <label>
-                Code
+                Name
                 <input
                   required
-                  value={form.code}
-                  onChange={(e) => setForm({ ...form, code: e.target.value })}
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
                 />
               </label>
-            )}
+              <label>
+                Receiving department
+                <select
+                  required
+                  value={form.department}
+                  onChange={(e) => setForm({ ...form, department: e.target.value })}
+                >
+                  <option value="">Choose…</option>
+                  {departments.map((d) => (
+                    <option key={d._id} value={d._id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <label>
-              Name
-              <input
-                required
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              Keywords and synonyms (one per line or comma-separated)
+              <textarea
+                rows="6"
+                value={form.keywords}
+                onChange={(e) => setForm({ ...form, keywords: e.target.value })}
               />
             </label>
-            <label>
-              Receiving department
-              <select
-                required
-                value={form.department}
-                onChange={(e) => setForm({ ...form, department: e.target.value })}
-              >
-                <option value="">Choose…</option>
-                {departments.map((d) => (
-                  <option key={d._id} value={d._id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label>
-            Keywords and synonyms (one per line or comma-separated)
-            <textarea
-              rows="6"
-              value={form.keywords}
-              onChange={(e) => setForm({ ...form, keywords: e.target.value })}
-            />
-          </label>
-          <div className="grid2">
-            <label>
-              Starting priority
-              <select
-                value={form.priority}
-                onChange={(e) => setForm({ ...form, priority: e.target.value })}
-              >
-                {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Response target (working minutes, blank = SLA policy)
+            <div className="grid2">
+              <label>
+                Starting priority
+                <select
+                  value={form.priority}
+                  onChange={(e) => setForm({ ...form, priority: e.target.value })}
+                >
+                  {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Response target (working minutes, blank = SLA policy)
+                <input
+                  type="number"
+                  min="1"
+                  value={form.responseMinutes}
+                  onChange={(e) => setForm({ ...form, responseMinutes: e.target.value })}
+                />
+              </label>
+              <label>
+                Resolution target (working minutes, blank = SLA policy)
+                <input
+                  type="number"
+                  min="1"
+                  value={form.resolutionMinutes}
+                  onChange={(e) => setForm({ ...form, resolutionMinutes: e.target.value })}
+                />
+              </label>
+            </div>
+            <label className="check">
               <input
-                type="number"
-                min="1"
-                value={form.responseMinutes}
-                onChange={(e) => setForm({ ...form, responseMinutes: e.target.value })}
+                type="checkbox"
+                checked={form.restricted}
+                onChange={(e) => setForm({ ...form, restricted: e.target.checked })}
               />
+              Restricted (HR, payroll and similar): only the receiving department reads these
+              tickets; other admins see routing data only, and they stay out of routing review
             </label>
-            <label>
-              Resolution target (working minutes, blank = SLA policy)
+            <label className="check">
               <input
-                type="number"
-                min="1"
-                value={form.resolutionMinutes}
-                onChange={(e) => setForm({ ...form, resolutionMinutes: e.target.value })}
+                type="checkbox"
+                checked={form.autoRoute}
+                onChange={(e) => setForm({ ...form, autoRoute: e.target.checked })}
               />
+              Assign automatically when clearly matched (untick for sensitive or easily confused
+              categories: they always go to triage)
             </label>
-          </div>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={form.restricted}
-              onChange={(e) => setForm({ ...form, restricted: e.target.checked })}
-            />
-            Restricted (HR, payroll and similar): only the receiving department reads these tickets;
-            other admins see routing data only, and they stay out of routing review
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={form.autoRoute}
-              onChange={(e) => setForm({ ...form, autoRoute: e.target.checked })}
-            />
-            Assign automatically when clearly matched (untick for sensitive or easily confused
-            categories: they always go to triage)
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={form.active}
-              onChange={(e) => setForm({ ...form, active: e.target.checked })}
-            />
-            Active
-          </label>
-          <div className="actions">
-            <button>Save</button>
-            <button type="button" className="secondary" onClick={() => setEditing(null)}>
-              Cancel
-            </button>
-          </div>
-        </form>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={form.active}
+                onChange={(e) => setForm({ ...form, active: e.target.checked })}
+              />
+              Active
+            </label>
+            <div className="actions">
+              <button>Save</button>
+              <button type="button" className="secondary" onClick={() => setEditing(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </Reveal>
       )}
 
       <div className="table-wrap">
@@ -243,7 +246,9 @@ export function CategoriesPage({ api, notify }) {
                 </td>
                 <td>{c.name}</td>
                 <td>{c.department?.name}</td>
-                <td>{c.keywords.join(', ')}</td>
+                <td>
+                  <span className="keywords">{c.keywords.join(', ')}</span>
+                </td>
                 <td>
                   {c.autoRoute === false ? 'Always triage' : 'Automatic'}
                   {c.priority && c.priority !== 'NORMAL' && ` · ${PRIORITY_LABELS[c.priority]}`}

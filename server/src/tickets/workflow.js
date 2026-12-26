@@ -17,7 +17,7 @@ export const ACTIONS = [
   'TRANSFER_WITHDRAW',
   'TRANSFER_ACCEPT', // a member of the receiving department's staff (or an admin) takes it
   'TRANSFER_DECLINE', // with a reason; an admin settles a disagreement by routing it
-  'CANCEL', // with a reason
+  'CANCEL', // with a reason: the requester, the department (a ticket raised by mistake) or an admin
 ];
 
 const WORKING = ['ASSIGNED', 'IN_PROGRESS', 'INFO_REQUESTED'];
@@ -75,6 +75,9 @@ export function allowedActions(ticket, r, { now, reopenWindowDays }) {
     TRANSFER_DECLINE: pending && (r.transferTarget || (r.admin && !r.masked)),
     CANCEL:
       (r.requester && NOT_FINISHED.includes(status)) ||
+      // The department, for a ticket raised by mistake: whoever picked it up, or while nobody
+      // has, anyone on its staff. The reason is shown to the requester.
+      (holder && WORKING.includes(status)) ||
       (r.admin && !r.masked && [...NOT_FINISHED, 'RESOLVED'].includes(status)),
   };
   return ACTIONS.filter((action) => can[action]);

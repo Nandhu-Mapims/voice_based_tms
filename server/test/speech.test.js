@@ -7,6 +7,7 @@ import {
   createSarvamClient,
   retryAfterMs,
   SpeechError,
+  wordTimings,
 } from '../src/speech/sarvam.js';
 import { errorRates } from '../src/speech/metrics.js';
 import { cleanKeyterms } from '../src/speech/service.js';
@@ -107,7 +108,47 @@ test('sends the documented fields and returns the transcript', async () => {
     language_code: 'ta-IN',
     mode: 'codemix',
     keyterms: '["MAPIMS","Casualty"]',
+    timestamp_granularity: 'word',
   });
+  assert.equal(result.words, null, 'no timings in this reply');
+});
+
+test('word timings are asked for on saaras:v4 and kept with the transcript', async () => {
+  const timed = {
+    body: {
+      ...ok.body,
+      words: [
+        { text: 'ஏசி', start: 0.12, end: 0.5 },
+        { text: 'வேலை', start: 0.5, end: 0.9 },
+        { text: ' ', start: 1, end: 1.1 },
+        { text: 'செய்யவில்லை', start: null, end: null },
+      ],
+    },
+  };
+  let fake = fakeSarvam([timed]);
+  const result = await createSarvamClient(settings, fake).transcribe(request);
+  assert.deepEqual(result.words, [
+    { text: 'ஏசி', start: 0.12, end: 0.5 },
+    { text: 'வேலை', start: 0.5, end: 0.9 },
+    { text: 'செய்யவில்லை', start: null, end: null },
+  ]);
+
+  // Other models have no word timings: not asked for.
+  fake = fakeSarvam([timed]);
+  const older = await createSarvamClient({ ...settings, model: 'saaras:v3' }, fake).transcribe(
+    request,
+  );
+  assert.equal(fake.calls[0].form.timestamp_granularity, undefined);
+  assert.equal(older.words, null);
+
+  // Refused with timings: asked once more without them, and the text still comes back.
+  fake = fakeSarvam([{ status: 400, body: { error: { code: 'invalid_request_error' } } }, ok]);
+  const retried = await createSarvamClient(settings, fake).transcribe(request);
+  assert.equal(retried.transcript, 'ஏசி வேலை செய்யவில்லை');
+  assert.equal(fake.calls[1].form.timestamp_granularity, undefined);
+
+  assert.equal(wordTimings({ timestamps: { words: ['chunk'] } }), null, 'legacy chunks ignored');
+  assert.equal(wordTimings({}), null);
 });
 
 test('retries only transient failures, with backoff and Retry-After', async () => {
@@ -136,11 +177,12 @@ test('retries only transient failures, with backoff and Retry-After', async () =
     code: 'invalid_api_key_error',
   });
 
-  fake = fakeSarvam([{ status: 400, body: { error: { code: 'invalid_request_error' } } }]);
+  const refused = { status: 400, body: { error: { code: 'invalid_request_error' } } };
+  fake = fakeSarvam([refused, refused]);
   await assert.rejects(createSarvamClient(settings, { ...fake, sleep }).transcribe(request), {
     kind: 'INVALID_AUDIO',
   });
-  assert.equal(fake.calls.length, 1);
+  assert.equal(fake.calls.length, 2, 'once more without word timings, then no retry');
 
   fake = fakeSarvam([new TypeError('fetch failed'), { status: 502 }, { status: 500 }]);
   await assert.rejects(createSarvamClient(settings, { ...fake, sleep }).transcribe(request), {

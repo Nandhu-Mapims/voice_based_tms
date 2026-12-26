@@ -348,6 +348,38 @@ test('duplicate taps on submit create one ticket', { skip }, async () => {
   assert.equal(bad.status, 400);
 });
 
+test(
+  'ticket numbers are short and count up, also for submits at the same moment',
+  { skip },
+  async () => {
+    // Its own requester and text that matches no department, so the later tests' lists stay as
+    // they were.
+    await api.createAccount({ employeeId: 'NUMBERS1', name: 'Numbers Test' });
+    const token = await api.login('NUMBERS1');
+    const before = await Ticket.countDocuments();
+    const results = await Promise.all(
+      [1, 2, 3, 4, 5].map((n) =>
+        api.call('POST', '/tickets', {
+          token,
+          body: {
+            clientRequestId: `numbers-000${n}-abcdef`,
+            description: `Question number ${n} about my leave days`,
+          },
+        }),
+      ),
+    );
+    assert.deepEqual(new Set(results.map((r) => r.status)), new Set([201]));
+    const numbers = results.map((r) => r.data.number);
+    for (const number of numbers) assert.match(number, /^TKT-\d{4,}$/);
+    const counted = numbers.map((n) => Number(n.slice(4))).sort((a, b) => a - b);
+    assert.equal(new Set(counted).size, 5, 'no two tickets share a number');
+    assert.equal(counted[4] - counted[0], 4, 'one after another');
+    // The first ticket of a new system is TKT-1001 (duplicate taps may skip a number or two).
+    const first = await Ticket.findOne().sort({ createdAt: 1 });
+    assert.ok(before > 0 && /^TKT-100[1-3]$/.test(first.number), first.number);
+  },
+);
+
 test('malformed intake and action input is refused, never a server error', { skip }, async () => {
   const valid = { description: 'The monitor in ward 2 flickers all the time' };
   const intake = [
@@ -426,6 +458,7 @@ test(
       more: [],
       location: ['ward 3'],
       emergency: null,
+      priority: { level: 'NORMAL', reasons: [], locked: false },
       privacy: [],
     });
     const none = await api.call('POST', '/tickets/suggest', {
@@ -437,6 +470,7 @@ test(
       more: [],
       location: [],
       emergency: null,
+      priority: { level: 'NORMAL', reasons: [], locked: false },
       privacy: ['RECORD_NUMBER'],
     });
     assert.equal(await Ticket.countDocuments(), before);
@@ -467,7 +501,9 @@ test('ticket lists and details are limited to the people involved', { skip }, as
   assert.ok(!asStaff.actions.includes('CONFIRM'));
   const asRequester = (await api.call('GET', path, { token: tokens.anitha })).data;
   assert.ok(!asRequester.actions.includes('TAKE'));
-  assert.equal(asRequester.priority, undefined, 'priority is for the department');
+  // The employee chose (or kept) the priority on the form, so they see it; the clocks are not theirs.
+  assert.equal(asRequester.priority, asStaff.priority);
+  assert.equal(asRequester.sla, undefined, 'the time targets are for the department');
   const blocked = await api.call('POST', `${path}/actions`, {
     token: tokens.other,
     body: { action: 'START' },
@@ -549,3 +585,53 @@ test('the requester confirms closure once IT staff resolve the ticket', { skip }
     'CLOSED',
   ]);
 });
+
+test(
+  'the form suggests a priority; the employee may change it and the time targets follow',
+  { skip },
+  async () => {
+    const hint = (text) =>
+      api.call('POST', '/tickets/suggest', { token: tokens.anitha, body: { text } });
+    const submit = (description, priority) =>
+      api.call('POST', '/tickets', {
+        token: tokens.anitha,
+        body: { description, departmentId: ids.it, priority },
+      });
+    const urgent = await hint('printer not working urgently in ward 5');
+    assert.equal(urgent.data.priority.level, 'URGENT');
+    assert.deepEqual(urgent.data.priority.reasons, ['Urgent words: urgently']);
+    assert.equal(urgent.data.priority.locked, false);
+
+    // Lowered by the employee: kept, with what was suggested, and the targets of the new priority.
+    const lowered = await submit('printer not working urgently in ward 5', 'NORMAL');
+    assert.equal(lowered.status, 201, JSON.stringify(lowered.data));
+    const saved = await Ticket.findById(lowered.data._id).lean();
+    assert.equal(saved.priority, 'NORMAL');
+    assert.deepEqual(saved.routingDetail.priorityChoice, { suggested: 'URGENT', chosen: 'NORMAL' });
+    assert.ok(saved.routingDetail.priorityReasons.includes('Set to NORMAL by the employee'));
+    assert.equal(lowered.data.priority, 'NORMAL', 'the employee sees the priority they chose');
+
+    // Raised by the employee: the due times are shorter than for a normal ticket.
+    const raised = await submit('printer not printing labels in ward 6', 'URGENT');
+    const urgentTicket = await Ticket.findById(raised.data._id).lean();
+    assert.equal(urgentTicket.priority, 'URGENT');
+    assert.ok(
+      urgentTicket.sla.resolutionDueAt < saved.sla.resolutionDueAt,
+      'an urgent ticket is due sooner than a normal one',
+    );
+
+    // An emergency stays urgent, whatever the employee picks.
+    const fire = await hint('smoke coming from the printer in ward 7');
+    assert.deepEqual([fire.data.priority.level, fire.data.priority.locked], ['URGENT', true]);
+    const kept = await submit('smoke coming from the printer in ward 7', 'NORMAL');
+    const emergency = await Ticket.findById(kept.data._id).lean();
+    assert.equal(emergency.priority, 'URGENT');
+    assert.deepEqual(emergency.routingDetail.priorityChoice, {
+      suggested: 'URGENT',
+      chosen: 'NORMAL',
+    });
+
+    const bad = await submit('printer not printing labels in ward 8', 'WHENEVER');
+    assert.equal(bad.status, 400);
+  },
+);

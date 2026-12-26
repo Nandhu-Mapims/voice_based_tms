@@ -10,6 +10,7 @@ import { AuditEvent, Category, Department } from '../models.js';
 import { TICKET_COLUMNS, toCsv, toXlsx } from '../reports/export.js';
 import { EXPORT_LIMIT, LIST_LIMIT, reportTickets, ticketReport } from '../reports/metrics.js';
 import { istDate, parseReportQuery, reportScope } from '../reports/query.js';
+import { employeeRatings, ratingReport } from '../reports/ratings.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const AUDIT_LIST_LIMIT = 200;
@@ -81,6 +82,16 @@ export function reportRoutes({ requireAuth }) {
 
   router.use('/reports', requireAuth);
 
+  // The stars employees gave on tickets this person resolved (their own Account page). Anyone
+  // signed in; someone who never resolved a ticket gets a count of 0.
+  router.get(
+    '/me/ratings',
+    requireAuth,
+    wrap(async (req, res) => {
+      res.json(await employeeRatings(req.employee._id));
+    }),
+  );
+
   // What the filters can offer this viewer: their departments and those departments' categories.
   router.get(
     '/reports/options',
@@ -122,7 +133,12 @@ export function reportRoutes({ requireAuth }) {
     wrap(async (req, res) => {
       const scope = await reportScope(req.employee);
       const now = new Date();
-      res.json(await ticketReport(scope, parseReportQuery(req.query, now), now));
+      const parsed = parseReportQuery(req.query, now);
+      const [report, ratings] = await Promise.all([
+        ticketReport(scope, parsed, now),
+        ratingReport(scope, parsed, now),
+      ]);
+      res.json({ ...report, ratings });
     }),
   );
 

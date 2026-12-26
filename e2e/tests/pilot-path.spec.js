@@ -11,8 +11,9 @@ test('employee → IT staff → picked up → resolved → confirmed and closed'
   await signIn(page, 'E2E-E2');
   await description(page).fill('The printer in ward 3 is not printing, paper jam light is on');
   // The form suggests the department and the employee keeps it.
-  await expect(page.locator('.suggested-department')).toContainText('IT');
-  await expect(page.getByRole('radio', { name: 'Yes, send it there' })).toBeChecked();
+  const department = page.getByRole('button', { name: 'Department', exact: true });
+  await expect(department).toContainText('IT');
+  await expect(department).toContainText('Suggested');
   await page.getByRole('button', { name: 'Submit issue' }).click();
   await expect(page.locator('#receipt-title')).toContainText('Issue submitted');
   await expect(page.getByText(/Sent to/).locator('..')).toContainText('IT');
@@ -33,7 +34,7 @@ test('employee → IT staff → picked up → resolved → confirmed and closed'
   await signIn(tech, 'E2E-IT1');
   await tech.goto('/#/queue');
   await tech.getByText(ticket.number).click();
-  await tech.getByRole('button', { name: 'Pick up this ticket' }).click();
+  await tech.getByRole('button', { name: 'Start work' }).click();
   await expect(tech.locator('dt:has-text("Picked up by") + dd')).toHaveText('IT Engineer 1');
   await tech.getByRole('button', { name: 'Resolve, with a summary' }).click();
   await tech
@@ -45,7 +46,7 @@ test('employee → IT staff → picked up → resolved → confirmed and closed'
   // Once picked up, the others can read it but not take it.
   await colleague.goto(`/#/ticket/${ticket._id}`);
   await expect(colleague.locator('dt:has-text("Picked up by") + dd')).toHaveText('IT Engineer 1');
-  await expect(colleague.getByRole('button', { name: 'Pick up this ticket' })).toHaveCount(0);
+  await expect(colleague.getByRole('button', { name: 'Start work' })).toHaveCount(0);
   await desk.close();
 
   await page.goto(`/#/ticket/${ticket._id}`);

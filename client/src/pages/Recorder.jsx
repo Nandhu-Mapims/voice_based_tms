@@ -13,14 +13,8 @@ const PREFERRED_TYPES = [
   'audio/ogg;codecs=opus',
 ];
 
-// What the employee picks, and what is sent to Sarvam. "Mixed" is Tamil speech with English
-// words, transcribed in Sarvam's code-mixed mode (to be confirmed with the staff test set).
-const VOICE_CHOICES = {
-  unknown: { languageCode: 'unknown', mode: 'transcribe', label: 'langAuto' },
-  'ta-IN': { languageCode: 'ta-IN', mode: 'transcribe', label: 'langTa' },
-  'en-IN': { languageCode: 'en-IN', mode: 'transcribe', label: 'langEn' },
-  mixed: { languageCode: 'ta-IN', mode: 'codemix', label: 'langMixed' },
-};
+// Sarvam detects the language (Tamil, English or both) itself: the employee does not choose.
+const LANGUAGE = 'unknown';
 
 // Server reply codes, in words the employee can act on. Each one points to typing instead.
 const ERROR_KEYS = {
@@ -36,6 +30,11 @@ const ERROR_KEYS = {
 const canRecord = () =>
   typeof window.MediaRecorder === 'function' && Boolean(navigator.mediaDevices?.getUserMedia);
 
+// Below this loudness (0–1) the microphone counts as silent; after QUIET_MS of silence the
+// employee is told that nothing is being heard.
+const QUIET_LEVEL = 0.02;
+const QUIET_MS = 4000;
+
 /** "1:05" for 65 seconds. */
 export const clock = (seconds) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -45,7 +44,7 @@ export const clock = (seconds) =>
  * to onTranscript, in order (`continued` is true for every piece after the first). Every failure
  * leaves the typed path open; the audio is sent once and not kept.
  */
-function useVoiceRecorder({ api, t, choice, onTranscript }) {
+function useVoiceRecorder({ api, t, onTranscript }) {
   const [phase, setPhase] = useState('idle'); // idle | recording | transcribing
   const [available, setAvailable] = useState(true);
   const [statusVersion, setStatusVersion] = useState(0);
@@ -55,11 +54,34 @@ function useVoiceRecorder({ api, t, choice, onTranscript }) {
   const streamRef = useRef(null);
   const timerRef = useRef(null);
   const sessionRef = useRef(null);
+  const audioRef = useRef(null);
+  // Reads the microphone's loudness for the moving bars; null where the browser has no Web Audio.
+  const [analyser, setAnalyser] = useState(null);
 
   const release = () => {
     clearInterval(timerRef.current);
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    audioRef.current?.close().catch(() => {});
+    audioRef.current = null;
+    setAnalyser(null);
+  };
+
+  // Only the loudness is read, to show that the microphone hears the employee; nothing is kept.
+  const listen = (stream) => {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    try {
+      const context = new AudioContextClass();
+      const node = context.createAnalyser();
+      node.fftSize = 512;
+      context.createMediaStreamSource(stream).connect(node);
+      context.resume?.().catch(() => {});
+      audioRef.current = context;
+      setAnalyser(node);
+    } catch {
+      // No bars; recording still works.
+    }
   };
 
   // Voice may be paused (invalid key, no credits, not configured): then only typing is offered.
@@ -102,10 +124,8 @@ function useVoiceRecorder({ api, t, choice, onTranscript }) {
       if (session.cancelled || session.stopSending) return;
       try {
         const form = new FormData();
-        const selected = VOICE_CHOICES[choice] ?? VOICE_CHOICES.unknown;
         form.append('audio', blob, 'recording');
-        form.append('languageCode', selected.languageCode);
-        form.append('mode', selected.mode);
+        form.append('languageCode', LANGUAGE);
         const result = await api.post('/transcribe', form);
         if (session.cancelled) return;
         onTranscript({ ...result, continued: session.done > 0 });
@@ -182,6 +202,7 @@ function useVoiceRecorder({ api, t, choice, onTranscript }) {
     };
     if (!recordPiece()) return fail('voiceUnsupported');
 
+    listen(streamRef.current);
     setSeconds(0);
     setPhase('recording');
     timerRef.current = setInterval(() => {
@@ -202,100 +223,163 @@ function useVoiceRecorder({ api, t, choice, onTranscript }) {
     recorderRef.current.stop();
   };
 
-  return { phase, available, seconds, message, start, stop };
+  return { phase, available, seconds, message, start, stop, analyser };
 }
 
-/** The intake form's recorder: language, a large record button and the time used. */
-export function Recorder({ api, t, choice, onChoice, onTranscript, disabled }) {
-  const { phase, available, seconds, message, start, stop } = useVoiceRecorder({
-    api,
-    t,
-    choice,
-    onTranscript,
-  });
+/** Loudness 0–1 of the latest sound the analyser heard. */
+function loudness(analyser, buffer) {
+  analyser.getByteTimeDomainData(buffer);
+  let sum = 0;
+  for (const value of buffer) sum += ((value - 128) / 128) ** 2;
+  return Math.sqrt(sum / buffer.length);
+}
+
+/**
+ * Bars that move with the employee's voice, newest on the right, so they can see they are being
+ * heard. Drawn straight onto the elements (no React render per frame). Calls onQuiet(true) after
+ * QUIET_MS without sound, and onQuiet(false) when sound returns.
+ */
+function LevelBars({ analyser, bars = 12, onQuiet, wave = false }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!analyser || !ref.current) return undefined;
+    const buffer = new Uint8Array(analyser.fftSize);
+    const elements = [...ref.current.children];
+    const levels = new Array(elements.length).fill(0);
+    let frame;
+    let last = 0;
+    let lastSound = performance.now();
+    let quiet = false;
+    const draw = (now) => {
+      frame = requestAnimationFrame(draw);
+      if (now - last < 70) return;
+      last = now;
+      const level = loudness(analyser, buffer);
+      if (level > QUIET_LEVEL) lastSound = now;
+      const isQuiet = now - lastSound > QUIET_MS;
+      if (isQuiet !== quiet) {
+        quiet = isQuiet;
+        onQuiet?.(isQuiet);
+      }
+      levels.shift();
+      levels.push(Math.min(1, Math.sqrt(level) * 2.2));
+      elements.forEach((element, i) => {
+        // The wave is highest in the middle and spreads outwards, newest sound at the centre.
+        const index = wave
+          ? levels.length - 1 - Math.abs(i - Math.floor(elements.length / 2)) * 2
+          : i;
+        const value = levels[Math.max(0, index)] ?? 0;
+        element.style.transform = `scaleY(${Math.max(0.15, value)})`;
+      });
+    };
+    frame = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(frame);
+      onQuiet?.(false);
+    };
+  }, [analyser, onQuiet, wave]);
+  // Without Web Audio the wave still moves (a steady animation), so listening is visible.
+  if (!analyser && !wave) return null;
   return (
-    <fieldset className="voice-box">
-      <legend>{t('voiceTitle')}</legend>
-      <label className="compact">
-        {t('voiceLanguage')}
-        <select
-          value={VOICE_CHOICES[choice] ? choice : 'unknown'}
-          disabled={phase !== 'idle' || !available}
-          onChange={(e) => onChoice(e.target.value)}
-        >
-          {Object.entries(VOICE_CHOICES).map(([value, option]) => (
-            <option key={value} value={value}>
-              {t(option.label)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {phase === 'recording' ? (
-        <button type="button" className="big record on" onClick={stop}>
-          ■ {t('stop')}
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="big record"
-          disabled={disabled || phase === 'transcribing' || !available}
-          onClick={start}
-        >
-          ● {t('record')}
-        </button>
-      )}
-      {phase === 'recording' && (
-        <div className="meter">
-          <progress max={MAX_RECORDING_SECONDS} value={seconds} aria-hidden="true" />
-          <span>{t('recording', { time: clock(seconds), max: clock(MAX_RECORDING_SECONDS) })}</span>
-        </div>
-      )}
-      <p className={message.error ? 'error' : 'hint'} role="status" aria-live="polite">
-        {phase === 'transcribing'
-          ? t('transcribing')
-          : message.text ||
-            (available ? t('voiceLimit', { max: clock(MAX_RECORDING_SECONDS) }) : t('voicePaused'))}
-      </p>
-    </fieldset>
+    <div
+      className={`level-bars${wave ? ' wave' : ''}${analyser ? '' : ' idle'}`}
+      ref={ref}
+      aria-hidden="true"
+    >
+      {Array.from({ length: bars }, (_, i) => (
+        <span key={i} />
+      ))}
+    </div>
   );
 }
 
-const CHOICE_KEY = 'vts-voice-choice';
-const savedChoice = () => {
-  try {
-    const value = localStorage.getItem(CHOICE_KEY);
-    return VOICE_CHOICES[value] ? value : 'unknown';
-  } catch {
-    return 'unknown';
-  }
-};
+/** Two rounded bars: the pause sign on the big round button while listening. */
+const PauseSign = () => (
+  <svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <rect x="6" y="4.5" width="4" height="15" rx="1.6" fill="currentColor" />
+    <rect x="14" y="4.5" width="4" height="15" rx="1.6" fill="currentColor" />
+  </svg>
+);
+
+/**
+ * The intake form's recorder: a large round button (microphone; pause while listening, which
+ * stops and converts what was said; tapping again adds more), waves that move with the voice and
+ * the time used. The language is detected automatically.
+ */
+export function Recorder({ api, t, onTranscript, disabled, continuing }) {
+  const { phase, available, seconds, message, start, stop, analyser } = useVoiceRecorder({
+    api,
+    t,
+    onTranscript,
+  });
+  const [quiet, setQuiet] = useState(false);
+  const recording = phase === 'recording';
+  const working = phase === 'transcribing';
+  return (
+    <fieldset className={`voice-box mic-stage${recording ? ' is-recording' : ''}`}>
+      <legend className="sr-only">{t('voiceTitle')}</legend>
+      <div className="mic-ring">
+        <button
+          type="button"
+          className={`mic-button${recording ? ' on' : ''}`}
+          aria-label={recording ? t('pauseRecording') : t('record')}
+          disabled={!recording && (disabled || working || !available)}
+          onClick={recording ? stop : start}
+        >
+          {working ? (
+            <span className="rec-spinner big-spinner" aria-hidden="true" />
+          ) : recording ? (
+            <PauseSign />
+          ) : (
+            <Icon name="mic" size={64} />
+          )}
+        </button>
+      </div>
+      {recording ? (
+        <div className="mic-live">
+          <p className="mic-caption">
+            <span className="rec-dot" aria-hidden="true" /> {t('listening')}{' '}
+            <span className="rec-time">
+              {t('recordingTime', { time: clock(seconds), max: clock(MAX_RECORDING_SECONDS) })}
+            </span>
+          </p>
+          <LevelBars analyser={analyser} bars={29} onQuiet={setQuiet} wave />
+          <p className={quiet ? 'rec-quiet' : 'hint'} role="status" aria-live="polite">
+            {quiet ? t('cantHear') : t('tapToPause')}
+          </p>
+        </div>
+      ) : (
+        <>
+          <p className="mic-caption">
+            {working ? t('transcribing') : continuing ? t('tapToContinue') : t('tapToSpeak')}
+          </p>
+          <p className={message.error ? 'error' : 'hint'} role="status" aria-live="polite">
+            {working ? '' : message.text || (available ? '' : t('voicePaused'))}
+          </p>
+        </>
+      )}
+    </fieldset>
+  );
+}
 
 /**
  * A compact "Speak" control for a text box: the transcript is handed to onText to add to what is
  * already typed. Hidden while voice is paused; typing always stays available.
  */
 export function VoiceInput({ api, t, onText, disabled }) {
-  const [choice, setChoice] = useState(savedChoice);
-  const { phase, available, seconds, message, start, stop } = useVoiceRecorder({
+  const { phase, available, seconds, message, start, stop, analyser } = useVoiceRecorder({
     api,
     t,
-    choice,
     onTranscript: ({ transcript, continued }) => onText(transcript, { continued }),
   });
+  const [quiet, setQuiet] = useState(false);
   if (!available) return null;
-  const pick = (value) => {
-    setChoice(value);
-    try {
-      localStorage.setItem(CHOICE_KEY, value);
-    } catch {
-      // Private mode: the choice lasts for this page only.
-    }
-  };
   return (
     <div className="voice-inline">
       {phase === 'recording' ? (
         <button type="button" className="secondary record on" onClick={stop}>
-          ■ {t('stop')} · {clock(seconds)} / {clock(MAX_RECORDING_SECONDS)}
+          <span className="rec-dot" aria-hidden="true" /> {t('stop')} · {clock(seconds)} /{' '}
+          {clock(MAX_RECORDING_SECONDS)}
         </button>
       ) : (
         <button
@@ -307,20 +391,19 @@ export function VoiceInput({ api, t, onText, disabled }) {
           <Icon name="mic" size={18} /> {t('speak')}
         </button>
       )}
-      <select
-        aria-label={t('voiceLanguage')}
-        value={choice}
-        disabled={phase !== 'idle'}
-        onChange={(e) => pick(e.target.value)}
+      {phase === 'recording' && <LevelBars analyser={analyser} bars={10} onQuiet={setQuiet} />}
+      <small
+        className={message.error || (phase === 'recording' && quiet) ? 'error' : 'hint'}
+        role="status"
+        aria-live="polite"
       >
-        {Object.entries(VOICE_CHOICES).map(([value, option]) => (
-          <option key={value} value={value}>
-            {t(option.label)}
-          </option>
-        ))}
-      </select>
-      <small className={message.error ? 'error' : 'hint'} role="status" aria-live="polite">
-        {phase === 'transcribing' ? t('transcribing') : message.text}
+        {phase === 'transcribing'
+          ? t('transcribing')
+          : phase === 'recording'
+            ? quiet
+              ? t('cantHear')
+              : t('listening')
+            : message.text}
       </small>
     </div>
   );

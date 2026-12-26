@@ -274,7 +274,7 @@ test('the model that answered is recorded as the classifier version', async () =
     json: async () => completed({ category_code: 'FURN' }),
   });
   const gemini = createGeminiClassifier({ ...settings(fetchImpl), model: 'lite,flash' });
-  assert.equal(gemini.timeoutMs, 6000);
+  assert.equal(gemini.timeoutMs, 8000);
   const result = await askClassifier(gemini, 'The chair is broken', categories);
   assert.equal(result.valid, true);
   assert.equal(result.version, 'lite');

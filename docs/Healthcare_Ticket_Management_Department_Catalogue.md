@@ -19,35 +19,35 @@
 
 The `department_code` values are stable software identifiers. Rename the displayed departments to fit MAPIMS local ownership.
 
-| Code    | Department pool                    | What it normally owns                                          | Typical subcategories                                           |
-| ------- | ---------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------- |
-| IT      | IT Support                         | Devices, connectivity, accounts, applications and integrations | Hardware; Printer; Network; Access; HIS; Portal; Integration    |
-| HIS     | HIS Application Support            | HIS workflow and vendor coordination                           | Registration; OP/IP; Billing; Discharge; Reports; Configuration |
-| BME     | Biomedical Engineering             | Medical equipment lifecycle and repairs                        | Breakdown; Calibration; PM; Accessories; Safety Check           |
-| ELEC    | Electrical Maintenance             | Building electrical supply and fixed power points              | Power; Lights; Sockets; UPS; Generator; Wiring                  |
-| HVAC    | Mechanical and HVAC                | Air conditioning, ventilation and temperature systems          | AC; AHU; Ventilation; Chiller; Refrigeration                    |
-| PLUMB   | Plumbing and Water                 | Building water, toilets and drainage                           | Leak; No Water; Drainage; Toilet; Water Pressure                |
-| MGAS    | Medical Gas                        | Pipeline oxygen, vacuum, medical air and manifold              | Oxygen; Vacuum; Medical Air; Manifold; Alarm                    |
-| CIVIL   | Civil Maintenance                  | Building fabric and fixed structures                           | Door; Ceiling; Floor; Wall; Window; Furniture Repair            |
-| HK      | Housekeeping                       | Cleaning and environmental service delivery                    | Cleaning; Spill; Toilet; Pest; Collection                       |
-| LINEN   | Linen and Laundry                  | Clean/soiled linen movement and availability                   | Shortage; Pickup; Delivery; Damage                              |
-| BMW     | Biomedical Waste                   | Waste bins, segregation supplies and waste movement            | Bin; Sharps; Collection; Segregation                            |
-| SEC     | Security                           | Access, visitors, staff safety and security infrastructure     | Visitor; Access; Lost Item; CCTV; Parking                       |
-| FIRE    | Fire and Safety                    | Fire protection and evacuation readiness                       | Alarm; Smoke; Extinguisher; Exit; Safety Hazard                 |
-| NURS    | Nursing Administration             | Nursing service coordination and staffing requests             | Staffing; Transfer; Ward Support; Nursing Supply                |
-| PHARM   | Pharmacy                           | Medication supply and dispensing operations                    | Stock; Indent; Dispensing; Emergency Drug                       |
-| STORE   | Central Stores and Procurement     | General supplies and purchases                                 | Consumables; Stationery; Purchase; Vendor Delivery              |
-| LAB     | Laboratory                         | Sample and laboratory service workflow                         | Collection; Rejection; Analyzer; Result; LIS                    |
-| RAD     | Radiology                          | Imaging service workflow and report availability               | Appointment; Modality; Image; PACS; Report                      |
-| BLOOD   | Blood Bank                         | Component requests and blood bank workflow                     | Stock; Request; Crossmatch; System                              |
-| CSSD    | Central Sterile Services           | Instrument processing and sterile-set supply                   | Set; Sterilization; Pickup; Delivery; Pack                      |
-| DIET    | Dietary and Kitchen                | Meals and diet delivery                                        | Missing Meal; Wrong Diet; Delay; Order                          |
-| TRANS   | Transport and Ambulance            | Patient transport vehicles and staff coordination              | Ambulance; Driver; Wheelchair; Stretcher; Vehicle               |
-| MRD     | Medical Records                    | Record retrieval, scanning and filing                          | Case Sheet; Scan; Filing; Retrieval                             |
-| HR      | HR and Administration              | Employee records and administrative requests                   | Attendance; Leave; ID; Onboarding; Uniform                      |
-| FRONT   | Front Office and Patient Relations | Registration guidance and patient-facing coordination          | Appointment; Navigation; Counter; Patient Query                 |
-| IPC     | Infection Prevention and Control   | Infection prevention assessment and advice                     | Isolation; Exposure; Environmental Risk; Practice               |
-| QUALITY | Quality and Patient Safety         | Incident-reporting coordination and patient safety review      | Incident Link; Safety Review; CAPA Follow-up                    |
+| Code    | Department pool                    | What it normally owns                                          | Typical subcategories                                             |
+| ------- | ---------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- |
+| IT      | IT Support                         | Devices, connectivity, accounts, applications and integrations | Hardware; Printer; UPS; Network; Access; HIS; Portal; Integration |
+| HIS     | HIS Application Support            | HIS workflow and vendor coordination                           | Registration; OP/IP; Billing; Discharge; Reports; Configuration   |
+| BME     | Biomedical Engineering             | Medical equipment lifecycle and repairs                        | Breakdown; Calibration; PM; Accessories; Safety Check             |
+| ELEC    | Electrical Maintenance             | Building electrical supply and fixed power points              | Power; Lights; Sockets; Generator; Wiring                         |
+| HVAC    | Mechanical and HVAC                | Air conditioning, ventilation and temperature systems          | AC; AHU; Ventilation; Chiller; Refrigeration                      |
+| PLUMB   | Plumbing and Water                 | Building water, toilets and drainage                           | Leak; No Water; Drainage; Toilet; Water Pressure                  |
+| MGAS    | Medical Gas                        | Pipeline oxygen, vacuum, medical air and manifold              | Oxygen; Vacuum; Medical Air; Manifold; Alarm                      |
+| CIVIL   | Civil Maintenance                  | Building fabric and fixed structures                           | Door; Ceiling; Floor; Wall; Window; Furniture Repair              |
+| HK      | Housekeeping                       | Cleaning and environmental service delivery                    | Cleaning; Spill; Toilet; Pest; Collection                         |
+| LINEN   | Linen and Laundry                  | Clean/soiled linen movement and availability                   | Shortage; Pickup; Delivery; Damage                                |
+| BMW     | Biomedical Waste                   | Waste bins, segregation supplies and waste movement            | Bin; Sharps; Collection; Segregation                              |
+| SEC     | Security                           | Access, visitors, staff safety and security infrastructure     | Visitor; Access; Lost Item; CCTV; Parking                         |
+| FIRE    | Fire and Safety                    | Fire protection and evacuation readiness                       | Alarm; Smoke; Extinguisher; Exit; Safety Hazard                   |
+| NURS    | Nursing Administration             | Nursing service coordination and staffing requests             | Staffing; Transfer; Ward Support; Nursing Supply                  |
+| PHARM   | Pharmacy                           | Medication supply and dispensing operations                    | Stock; Indent; Dispensing; Emergency Drug                         |
+| STORE   | Central Stores and Procurement     | General supplies and purchases                                 | Consumables; Stationery; Purchase; Vendor Delivery                |
+| LAB     | Laboratory                         | Sample and laboratory service workflow                         | Collection; Rejection; Analyzer; Result; LIS                      |
+| RAD     | Radiology                          | Imaging service workflow and report availability               | Appointment; Modality; Image; PACS; Report                        |
+| BLOOD   | Blood Bank                         | Component requests and blood bank workflow                     | Stock; Request; Crossmatch; System                                |
+| CSSD    | Central Sterile Services           | Instrument processing and sterile-set supply                   | Set; Sterilization; Pickup; Delivery; Pack                        |
+| DIET    | Dietary and Kitchen                | Meals and diet delivery                                        | Missing Meal; Wrong Diet; Delay; Order                            |
+| TRANS   | Transport and Ambulance            | Patient transport vehicles and staff coordination              | Ambulance; Driver; Wheelchair; Stretcher; Vehicle                 |
+| MRD     | Medical Records                    | Record retrieval, scanning and filing                          | Case Sheet; Scan; Filing; Retrieval                               |
+| HR      | HR and Administration              | Employee records and administrative requests                   | Attendance; Leave; ID; Onboarding; Uniform                        |
+| FRONT   | Front Office and Patient Relations | Registration guidance and patient-facing coordination          | Appointment; Navigation; Counter; Patient Query                   |
+| IPC     | Infection Prevention and Control   | Infection prevention assessment and advice                     | Isolation; Exposure; Environmental Risk; Practice                 |
+| QUALITY | Quality and Patient Safety         | Incident-reporting coordination and patient safety review      | Incident Link; Safety Review; CAPA Follow-up                      |
 
 **Implementation note:** IPC and Quality are commonly **review or notification recipients**, rather than first-line repair pools. Do not route every cleaning or equipment ticket to them.
 
@@ -61,6 +61,7 @@ Each line is a candidate ticket type for your master data. Priorities are starti
 | -------------------------- | ------------------------------------------------------ | ------------------ | --------------------------------------------------------------------- |
 | Desktop/laptop failure     | “The OP registration computer is not turning on.”      | P2/P3              | P2 if counter service cannot continue; otherwise P3.                  |
 | Printer/scanner fault      | “The discharge summary printer keeps jamming.”         | P2/P3              | Record printer asset and availability of another printer.             |
+| UPS fault (any UPS)        | “The UPS in the stores is not turning on and smells.”  | P2; P1 if burning  | Identify connected loads and remaining backup (MAPIMS: IT owns UPS).  |
 | Network or internet outage | “None of the systems in our ward connect to HIS.”      | P2                 | Ask whether one device or the whole area is affected.                 |
 | Login/password             | “My HIS login says account locked.”                    | P3                 | Verify employee identity through approved process.                    |
 | New access                 | “The new nurse needs access to the medication module.” | P4                 | Require role approval and least-privilege access.                     |
@@ -98,7 +99,6 @@ Each line is a candidate ticket type for your master data. Priorities are starti
 | -------------------------- | ------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------ |
 | Critical-area power outage | “There is no power at ICU beds 10 to 14.”  | P1                            | Call local emergency response; identify affected circuits and equipment. |
 | Socket failure             | “The bed-head socket is not working.”      | P2/P3                         | Mark patient care impact; notify BME if equipment was affected.          |
-| UPS fault                  | “The lab UPS alarm is sounding.”           | P2                            | Identify connected loads and remaining backup.                           |
 | Exposed wire/sparks        | “The switchboard is sparking.”             | P1                            | Restrict access and call electrical/fire safety response.                |
 | Lighting                   | “The corridor light is not working.”       | P3; P2 for critical task area | Record location and whether safe movement is affected.                   |
 | Generator                  | “The backup generator is showing a fault.” | P1/P2                         | Assess whether emergency power is available.                             |

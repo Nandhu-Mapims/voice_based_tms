@@ -32,6 +32,11 @@ const classifier = {
     if (this.answer instanceof Error) throw this.answer;
     return this.answer;
   },
+  summaries: 0,
+  async summarize({ text }) {
+    this.summaries += 1;
+    return `Summary of ${text.length} characters.`;
+  },
 };
 
 before(async () => {
@@ -93,7 +98,7 @@ const detail = async (id) => (await asAdmin('GET', `/tickets/${id}`)).data;
 test('by default every ticket waits in triage with the rules suggestion', { skip }, async () => {
   const receipt = await submit('The printer in lab 2 is not working');
   assert.equal(receipt.status, 'TRIAGE');
-  assert.equal(receipt.priority, undefined, 'the requester does not see routing details');
+  assert.equal(receipt.priority, 'NORMAL', 'the requester sees the priority, not the routing');
   assert.equal(receipt.routingInfo, undefined);
 
   const ticket = await detail(receipt._id);
@@ -391,6 +396,16 @@ test(
     assert.equal(ai.data.department.name, 'Maintenance');
     assert.equal(ai.data.category.name, 'Air conditioning');
     assert.deepEqual(ai.data.location, ['Waiting hall']);
+    assert.equal(ai.data.aiUnavailable, undefined);
+
+    // The AI is busy: no department, and the form is told it may ask again in a moment.
+    const answer = classifier.answer;
+    classifier.answer = new Error('provider busy');
+    const busy = await hint('வரவேற்பு அறையில் ஏதோ பிரச்சனை இருக்கு');
+    assert.equal(busy.status, 200);
+    assert.equal(busy.data.department, null);
+    assert.equal(busy.data.aiUnavailable, true);
+    classifier.answer = answer;
 
     // Submitting the same text with the suggested department counts as agreeing with it.
     const ticket = await detail((await submit(text, { departmentId: ai.data.department._id }))._id);
@@ -695,5 +710,59 @@ test(
       body: { description: text, alsoDepartmentIds: ids.maint },
     });
     assert.equal(notList.status, 400);
+  },
+);
+
+test(
+  'a short English summary, only while the AI is on and never with patient details',
+  { skip },
+  async () => {
+    const summary = (text) =>
+      api.call('POST', '/tickets/summary', { token: tokens.EMP1, body: { text } });
+    await asAdmin('PUT', '/routing/settings', {
+      settings: { classifier: { enabled: false } },
+      reason: 'Summary off with the AI',
+    });
+    const before = classifier.summaries;
+    const off = await summary('மின்விசிறி ஓடவில்லை, வார்டு 3');
+    assert.equal(off.status, 200);
+    assert.deepEqual(off.data, { summary: null, reason: 'UNAVAILABLE' });
+
+    await asAdmin('PUT', '/routing/settings', {
+      settings: { classifier: { enabled: true } },
+      reason: 'Summary on with the AI',
+    });
+    const on = await summary('மின்விசிறி ஓடவில்லை, வார்டு 3');
+    assert.match(on.data.summary, /^Summary of \d+ characters\.$/);
+
+    const flagged = await summary('Too warm in the room of patient Mrs. Lakshmi');
+    assert.deepEqual(flagged.data, { summary: null, reason: 'PRIVACY' });
+    const short = await summary('fan');
+    assert.equal(short.data.reason, 'TOO_SHORT');
+    assert.equal(classifier.summaries, before + 1, 'only the one allowed text was sent');
+
+    // A submitted ticket keeps the summary for the department, written after it is saved.
+    const saved = async (description) => {
+      const created = await api.call('POST', '/tickets', {
+        token: tokens.EMP1,
+        body: { description },
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.data));
+      assert.equal(created.data.summary, null, 'submitting does not wait for it');
+      let detail;
+      for (let i = 0; i < 40; i += 1) {
+        detail = (await api.call('GET', `/tickets/${created.data._id}`, { token: tokens.EMP1 }))
+          .data;
+        if (detail.summary) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return detail.summary;
+    };
+    assert.match(await saved('மின்விசிறி ஓடவில்லை, வார்டு 3'), /^Summary of \d+ characters\.$/);
+    assert.equal(await saved('Too warm in the room of patient Mrs. Lakshmi'), null);
+    assert.equal(
+      (await api.call('POST', '/tickets/summary', { body: { text: 'x'.repeat(20) } })).status,
+      401,
+    );
   },
 );

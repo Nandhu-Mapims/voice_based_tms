@@ -101,29 +101,37 @@ export async function askClassifier(classifier, text, categories, logger) {
 
 /**
  * Remembers recent answers by text and options, so the pauses while an employee types and the
- * submit that follows do not ask the same question twice. Failures are not remembered.
+ * submit that follows do not ask the same question twice. Failures are not remembered. Summaries
+ * (when the adapter writes them) are remembered the same way, separately.
  */
 export function cachedClassifier(classifier, { max = 500, ttlMs = 30 * 60 * 1000 } = {}) {
-  const answers = new Map();
-  return {
-    name: classifier.name,
-    version: classifier.version,
-    timeoutMs: classifier.timeoutMs,
-    classify(input) {
-      const key = crypto
-        .createHash('sha256')
-        .update(JSON.stringify([input.text, input.options]))
-        .digest('hex');
+  const remember = (ask) => {
+    const answers = new Map();
+    return (input, keyParts) => {
+      const key = crypto.createHash('sha256').update(JSON.stringify(keyParts)).digest('hex');
       const now = Date.now();
       const hit = answers.get(key);
       if (hit && hit.expires > now) return hit.answer;
-      const answer = Promise.resolve(classifier.classify(input));
+      const answer = Promise.resolve(ask(input));
       answers.delete(key);
       answers.set(key, { answer, expires: now + ttlMs });
       // The oldest entry goes first (a Map keeps insertion order).
       if (answers.size > max) answers.delete(answers.keys().next().value);
       answer.catch(() => answers.delete(key));
       return answer;
-    },
+    };
   };
+  const classify = remember((input) => classifier.classify(input));
+  const cached = {
+    name: classifier.name,
+    version: classifier.version,
+    timeoutMs: classifier.timeoutMs,
+    summaryTimeoutMs: classifier.summaryTimeoutMs,
+    classify: (input) => classify(input, [input.text, input.options]),
+  };
+  if (typeof classifier.summarize === 'function') {
+    const summarize = remember((input) => classifier.summarize(input));
+    cached.summarize = (input) => summarize(input, ['summary', input.text]);
+  }
+  return cached;
 }

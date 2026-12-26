@@ -21,10 +21,10 @@ export function newDraft() {
     departmentAnswer: '',
     departmentId: '',
     // Further departments for separate problems in the same report, a linked ticket each: the
-    // employee's answer for each suggested one (true or false), and those they added themselves.
+    // employee's answer for each suggested one (true or false).
     alsoAnswers: {},
-    alsoAdded: [],
-    voiceChoice: 'unknown', // language chosen for the recorder
+    // The priority the employee picked; '' follows the one suggested from the text.
+    priority: '',
     // Transcripts added to the description: their ids link the ticket to the recordings, and the
     // text measures how much the employee corrected.
     recordings: [],

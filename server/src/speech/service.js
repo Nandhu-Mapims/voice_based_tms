@@ -7,6 +7,7 @@ import { Setting, TranscriptionLog } from '../models.js';
 import { inspectAudio, isMeaningful } from './audio.js';
 import { createSarvamClient, MAX_KEYTERM_LENGTH, MAX_KEYTERMS, SpeechError } from './sarvam.js';
 import { saveSetting } from '../settings/store.js';
+import { saveRecording } from './recordings.js';
 
 const KEYTERMS_SETTING = 'speech.keyterms';
 const KEYTERMS_CACHE_MS = 60_000;
@@ -59,6 +60,7 @@ export function createSpeechService({
   logger,
   client = createSarvamClient(settings),
   now = Date.now,
+  storeRecording = saveRecording,
 }) {
   let pausedUntil = 0;
   let pauseReason = null;
@@ -165,6 +167,19 @@ export function createSpeechService({
       vendorRequestId: result.requestId,
     });
     if (!meaningful) throw reply('NO_SPEECH');
+    // Kept for the ticket's department to hear. If storing fails, the text still works.
+    try {
+      await storeRecording({
+        transcriptionId: saved.id,
+        employeeId: employee._id,
+        buffer,
+        mediaType: audio.mediaType,
+        seconds: entry.durationSeconds,
+        words: result.words,
+      });
+    } catch (err) {
+      logger.warn({ err: err?.message }, 'Recording could not be stored');
+    }
     return {
       transcriptionId: saved.id,
       transcript: result.transcript,

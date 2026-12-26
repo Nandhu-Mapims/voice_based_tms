@@ -18,6 +18,8 @@ import {
   OPEN_TICKET_STATUSES,
   Ticket,
 } from '../models.js';
+import { reportScope } from '../reports/query.js';
+import { employeeRatings } from '../reports/ratings.js';
 import { PRIORITIES } from '../routing/engine.js';
 import { currentRules } from '../routing/service.js';
 import { cleanCategorySla, cleanHours } from '../sla/policy.js';
@@ -144,13 +146,16 @@ export function masterRoutes({ config, requireAuth }) {
         .select(`${EMPLOYEE_FIELDS} +passwordHash`)
         .populate('department', 'code name');
       if (!employee) throw new HttpError(404, 'Employee not found');
-      const [openTickets, history] = await Promise.all([
+      const scope = await reportScope(req.employee);
+      const [openTickets, history, ratings] = await Promise.all([
         // Open tickets they picked up (handed back to the department if they are deactivated).
         Ticket.countDocuments({ assignee: employee._id, status: { $in: OPEN_TICKET_STATUSES } }),
         AuditEvent.find({ entity: 'Employee', entityId: employee._id })
           .sort({ at: -1 })
           .limit(50)
           .populate('actor', 'employeeId name'),
+        // Stars on tickets they resolved; restricted tickets only of the admin's own departments.
+        employeeRatings(employee._id, { filter: scope.filter }),
       ]);
       const { passwordHash, ...rest } = employee.toObject();
       res.json({
@@ -161,6 +166,7 @@ export function masterRoutes({ config, requireAuth }) {
         defaultPasswordSet: Boolean(config.accounts.defaultPassword),
         openTickets,
         history,
+        ratings,
       });
     }),
   );

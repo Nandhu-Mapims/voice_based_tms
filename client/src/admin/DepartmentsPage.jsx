@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatDate } from '../api.js';
+import { Reveal } from '../pages/common.jsx';
 import { HoursEditor, hoursMode, hoursValue, initialHours } from './HoursEditor.jsx';
 
 /** The HR departments whose employees are this service department's staff. */
@@ -243,6 +244,19 @@ export function DepartmentsPage({ api, notify }) {
         </form>
       </details>
 
+      {selected && (
+        <Reveal key={selected._id} onClose={() => setSelectedId(null)}>
+          <DepartmentDetail
+            key={`${selected._id}-${selected.updatedAt}`}
+            api={api}
+            department={selected}
+            homeDepartments={departments.filter((d) => d.active && !d.receivesTickets)}
+            notify={notify}
+            onChanged={reload}
+          />
+        </Reveal>
+      )}
+
       <label className="narrow">
         Show
         <select value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -284,16 +298,6 @@ export function DepartmentsPage({ api, notify }) {
           </tbody>
         </table>
       </div>
-      {selected && (
-        <DepartmentDetail
-          key={`${selected._id}-${selected.updatedAt}`}
-          api={api}
-          department={selected}
-          homeDepartments={departments.filter((d) => d.active && !d.receivesTickets)}
-          notify={notify}
-          onChanged={reload}
-        />
-      )}
     </section>
   );
 }

@@ -2,7 +2,14 @@
 // person now (ticket.actions). The server enforces every rule; this page only shows the choices.
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { formatDate } from '../api.js';
-import { Candidates, PriorityBadge, PRIORITY_LABELS, REASON_TEXT } from '../routing.jsx';
+import { VoicePlayer } from './VoicePlayer.jsx';
+import {
+  Candidates,
+  PriorityBadge,
+  PRIORITY_LABELS,
+  priorityKey,
+  REASON_TEXT,
+} from '../routing.jsx';
 import { acceptFiles, errorText, FILE_ACCEPT, fileForm, StatusBadge } from './common.jsx';
 import { Icon } from '../icons.jsx';
 import { SlaBadges } from './TicketPages.jsx';
@@ -11,13 +18,6 @@ import { VoiceInput } from './Recorder.jsx';
 // { api, t } for the "Speak" control in the page's text boxes.
 const VoiceContext = createContext(null);
 
-// What the department writes, and what each choice is called. Staff screens are English.
-const COMPOSER = [
-  { action: 'REPLY', label: 'Reply to the employee', button: 'Send reply' },
-  { action: 'NOTE', label: 'Internal note (department only)', button: 'Save note' },
-  { action: 'REQUEST_INFO', label: 'Ask the employee a question', button: 'Ask and pause clock' },
-  { action: 'RESOLVE', label: 'Resolve, with a summary', button: 'Mark resolved' },
-];
 // Message labels for the department (the employee's own labels are translated in i18n.js).
 const STAFF_MESSAGE = {
   REPLY: 'Reply to the employee',
@@ -68,6 +68,78 @@ function Attachment({ api, ticketId, file }) {
   );
 }
 
+const CANCEL_BOX = {
+  action: 'CANCEL',
+  label: 'Cancel ticket',
+  className: 'secondary danger-outline',
+  box: 'Remarks for the employee (why it is cancelled)',
+  button: 'Cancel this ticket',
+  danger: true,
+};
+const WORK_BOXES = [
+  {
+    action: 'RESOLVE',
+    label: 'Resolve, with a summary',
+    className: 'success',
+    box: 'Resolve, with a summary',
+    button: 'Mark resolved',
+    rows: 4,
+    voice: true,
+  },
+  CANCEL_BOX,
+  {
+    action: 'NOTE',
+    label: 'Internal note',
+    className: 'secondary',
+    box: 'Internal note (department only)',
+    button: 'Save note',
+    voice: true,
+  },
+];
+
+/**
+ * A row of buttons; each opens its own box below the row (one at a time), except `onClick`
+ * buttons, which act at once.
+ */
+function WorkButtons({ items, act, busy, wide }) {
+  const [open, setOpen] = useState(null);
+  const current = items.find((item) => item.action === open && !item.onClick);
+  return (
+    <>
+      <div className={`actions work-buttons${wide ? ' is-start' : ''}`}>
+        {items.map((item) => (
+          <button
+            key={item.action}
+            type="button"
+            className={item.className}
+            aria-expanded={item.onClick ? undefined : open === item.action}
+            disabled={busy}
+            onClick={
+              item.onClick ?? (() => setOpen((v) => (v === item.action ? null : item.action)))
+            }
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {current && (
+        <div className={`work-box${current.danger ? ' cancel-box' : ''}`}>
+          <TextAction
+            key={current.action}
+            label={current.box}
+            button={current.button}
+            danger={current.danger}
+            busy={busy}
+            rows={current.rows ?? 2}
+            voice={current.voice}
+            onSubmit={(text) => act(current.action, { text })}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
 /** Admin list of departments that can receive tickets now. */
 function useReceivingDepartments(api) {
   const [departments, setDepartments] = useState([]);
@@ -80,17 +152,13 @@ function useReceivingDepartments(api) {
   return departments;
 }
 
-/** Admin: send a triaged ticket to a department, or move one (an override needs a reason). */
+/** Admin: send a triage ticket to a department (the suggestion, or another). */
 function RouteTicket({ api, ticket, run, busy }) {
   const departments = useReceivingDepartments(api);
   const [departmentId, setDepartmentId] = useState('');
   const [reason, setReason] = useState('');
   const suggestion = ticket.routingInfo?.suggestion;
-  const canAccept =
-    ticket.status === 'TRIAGE' &&
-    suggestion &&
-    departments.some((d) => d._id === suggestion.department._id);
-  const moving = ticket.status !== 'TRIAGE';
+  const canAccept = suggestion && departments.some((d) => d._id === suggestion.department._id);
   const route = (body) => run(() => api.patch(`/tickets/${ticket._id}/route`, body));
 
   return (
@@ -117,7 +185,7 @@ function RouteTicket({ api, ticket, run, busy }) {
         }}
       >
         <label>
-          {moving ? 'Send to another department (admin decision)' : 'Assign to department'}
+          Assign to department
           <select required value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
             <option value="">Choose…</option>
             {departments
@@ -130,25 +198,49 @@ function RouteTicket({ api, ticket, run, busy }) {
           </select>
         </label>
         <label>
-          {moving ? 'Reason' : 'Reason (optional)'}
-          <input
-            required={moving}
-            minLength={moving ? 3 : undefined}
-            maxLength={500}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
+          Reason (optional)
+          <input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         </label>
         <button className="secondary" disabled={busy}>
-          {moving ? 'Move' : 'Assign'}
+          Assign
         </button>
       </form>
     </div>
   );
 }
 
+// An English ticket's "translation" is the same text: not worth a second panel.
+const letters = (value) => value.replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+const sameWords = (a, b) => letters(a) === letters(b);
+
+/** The department's own notes on the ticket (never shown to the employee), newest first. */
+function InternalNotes({ ticket, t }) {
+  const notes = ticket.messages.filter((m) => m.kind === 'NOTE').reverse();
+  return (
+    <section className="panel" aria-labelledby="notes-title">
+      <h3 id="notes-title" className="panel-title">
+        Internal notes
+      </h3>
+      {notes.length === 0 ? (
+        <p className="hint">No internal notes yet.</p>
+      ) : (
+        <ul className="internal-notes">
+          {notes.map((note) => (
+            <li key={note._id}>
+              <p>{note.body}</p>
+              <small>
+                {note.by ?? '—'} · {formatDate(note.at, t.locale)}
+              </small>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** Why the ticket went where it did: shown to the people handling it. */
-function RoutingExplanation({ info }) {
+function RoutingExplanation({ info, details }) {
   if (!info) return null;
   return (
     <>
@@ -160,84 +252,88 @@ function RoutingExplanation({ info }) {
           someone is on it.
         </p>
       )}
-      <details className="routing-info" open={info.decision === 'TRIAGE'}>
-        <summary>How this ticket was routed</summary>
-        <dl className="facts">
-          <dt>Decision</dt>
-          <dd>
-            {info.decision === 'AUTO' && 'Assigned automatically'}
-            {info.decision === 'EMPLOYEE' && 'Sent to the department the employee chose'}
-            {info.decision === 'TRIAGE' && 'Sent to triage'}
-            {info.reason && ` — ${REASON_TEXT[info.reason] ?? info.reason}`}
-          </dd>
-          {info.suggestion && (
-            <>
-              <dt>Suggested</dt>
-              <dd>
-                {info.suggestion.department.name}
-                {info.suggestion.category && ` · ${info.suggestion.category.name}`}
-                {info.suggestion.source === 'CLASSIFIER' && ' (AI classifier — please check)'}
-              </dd>
-            </>
-          )}
-          {info.chosen && (
-            <>
-              <dt>Employee chose</dt>
-              <dd>
-                {info.chosen.department.name}
-                {info.suggestion &&
-                  (info.chosen.agreed ? ' (kept the suggestion)' : ' (changed the suggestion)')}
-              </dd>
-            </>
-          )}
-          {info.location.length > 0 && (
-            <>
-              <dt>Place mentioned</dt>
-              <dd>{info.location.join(', ')}</dd>
-            </>
-          )}
-          {info.priorityReasons.length > 0 && (
-            <>
-              <dt>Priority because</dt>
-              <dd>{info.priorityReasons.join('; ')}</dd>
-            </>
-          )}
-          {info.classifier && (
-            <>
-              <dt>Classifier</dt>
-              <dd>
-                {info.classifier.valid
-                  ? `${info.classifier.categoryCode} (${info.classifier.departmentCode})`
-                  : `Answer not used: ${info.classifier.problem}`}
-                {info.classifier.confidence != null && `, confidence ${info.classifier.confidence}`}
-                {info.classifier.rationale && ` — ${info.classifier.rationale}`}
-              </dd>
-            </>
-          )}
-          {info.overridden && (
-            <>
-              <dt>Override</dt>
-              <dd>The first assignment was changed by a person.</dd>
-            </>
-          )}
-          {info.review && (
-            <>
-              <dt>Review</dt>
-              <dd>
-                {info.review.verdict === 'CORRECT' && 'Routing confirmed'}
-                {info.review.verdict === 'WRONG' && `Should have gone to ${info.review.department}`}
-                {!info.review.verdict && `Right department: ${info.review.department}`}
-                {info.review.by && ` · ${info.review.by}`}
-                {info.review.note && ` — ${info.review.note}`}
-              </dd>
-            </>
-          )}
-          <dt>Rules version</dt>
-          <dd>{info.rulesetVersion ?? '—'}</dd>
-        </dl>
-        <h4>Candidates</h4>
-        <Candidates candidates={info.candidates} />
-      </details>
+      {details && (
+        <details className="routing-info" open={info.decision === 'TRIAGE'}>
+          <summary>How this ticket was routed</summary>
+          <dl className="facts">
+            <dt>Decision</dt>
+            <dd>
+              {info.decision === 'AUTO' && 'Assigned automatically'}
+              {info.decision === 'EMPLOYEE' && 'Sent to the department the employee chose'}
+              {info.decision === 'TRIAGE' && 'Sent to triage'}
+              {info.reason && ` — ${REASON_TEXT[info.reason] ?? info.reason}`}
+            </dd>
+            {info.suggestion && (
+              <>
+                <dt>Suggested</dt>
+                <dd>
+                  {info.suggestion.department.name}
+                  {info.suggestion.category && ` · ${info.suggestion.category.name}`}
+                  {info.suggestion.source === 'CLASSIFIER' && ' (AI classifier — please check)'}
+                </dd>
+              </>
+            )}
+            {info.chosen && (
+              <>
+                <dt>Employee chose</dt>
+                <dd>
+                  {info.chosen.department.name}
+                  {info.suggestion &&
+                    (info.chosen.agreed ? ' (kept the suggestion)' : ' (changed the suggestion)')}
+                </dd>
+              </>
+            )}
+            {info.location.length > 0 && (
+              <>
+                <dt>Place mentioned</dt>
+                <dd>{info.location.join(', ')}</dd>
+              </>
+            )}
+            {info.priorityReasons.length > 0 && (
+              <>
+                <dt>Priority because</dt>
+                <dd>{info.priorityReasons.join('; ')}</dd>
+              </>
+            )}
+            {info.classifier && (
+              <>
+                <dt>Classifier</dt>
+                <dd>
+                  {info.classifier.valid
+                    ? `${info.classifier.categoryCode} (${info.classifier.departmentCode})`
+                    : `Answer not used: ${info.classifier.problem}`}
+                  {info.classifier.confidence != null &&
+                    `, confidence ${info.classifier.confidence}`}
+                  {info.classifier.rationale && ` — ${info.classifier.rationale}`}
+                </dd>
+              </>
+            )}
+            {info.overridden && (
+              <>
+                <dt>Override</dt>
+                <dd>The first assignment was changed by a person.</dd>
+              </>
+            )}
+            {info.review && (
+              <>
+                <dt>Review</dt>
+                <dd>
+                  {info.review.verdict === 'CORRECT' && 'Routing confirmed'}
+                  {info.review.verdict === 'WRONG' &&
+                    `Should have gone to ${info.review.department}`}
+                  {!info.review.verdict && `Right department: ${info.review.department}`}
+                  {info.review.by && ` · ${info.review.by}`}
+                  {info.review.note && ` — ${info.review.note}`}
+                </dd>
+              </>
+            )}
+            <dt>Rules version</dt>
+            <dd>{info.rulesetVersion ?? '—'}</dd>
+          </dl>
+          <h4>Candidates</h4>
+          <Candidates candidates={info.candidates} />
+        </details>
+      )}
     </>
   );
 }
@@ -287,111 +383,6 @@ function TextAction({
         </button>
       </div>
     </form>
-  );
-}
-
-/** Reply, note, question or resolution: one box, the kind chosen above it. */
-function Composer({ actions, act, busy }) {
-  const choices = COMPOSER.filter((c) => actions.includes(c.action));
-  const [kind, setKind] = useState(choices[0]?.action);
-  const current = choices.find((c) => c.action === kind) ?? choices[0];
-  if (!current) return null;
-  return (
-    <TextAction
-      key={current.action}
-      label={current.label}
-      button={current.button}
-      busy={busy}
-      rows={current.action === 'RESOLVE' ? 4 : 3}
-      voice
-      onSubmit={(text) => act(current.action, { text })}
-    >
-      <div className="choices-row" role="group" aria-label="What to write">
-        {choices.map((c) => (
-          <button
-            key={c.action}
-            type="button"
-            className="chip"
-            aria-pressed={c.action === current.action}
-            onClick={() => setKind(c.action)}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-    </TextAction>
-  );
-}
-
-function ChangePriority({ ticket, act, busy }) {
-  const [priority, setPriority] = useState(ticket.priority ?? 'NORMAL');
-  const [text, setText] = useState('');
-  return (
-    <form
-      className="inline"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (await act('PRIORITY', { priority, text })) setText('');
-      }}
-    >
-      <label>
-        Priority
-        <select value={priority} onChange={(e) => setPriority(e.target.value)}>
-          {Object.entries(PRIORITY_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Reason
-        <input
-          required
-          minLength={2}
-          maxLength={2000}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </label>
-      <button className="secondary" disabled={busy || priority === ticket.priority}>
-        Change priority
-      </button>
-    </form>
-  );
-}
-
-function RequestTransfer({ api, ticket, act, busy }) {
-  const [departments, setDepartments] = useState([]);
-  useEffect(() => {
-    api
-      .get(`/tickets/${ticket._id}/transfer-targets`)
-      .then(setDepartments)
-      .catch(() => {});
-  }, [api, ticket._id]);
-  const [departmentId, setDepartmentId] = useState('');
-  return (
-    <TextAction
-      label="Why does it belong there?"
-      button="Ask to transfer"
-      busy={busy}
-      rows={2}
-      onSubmit={(text) => act('TRANSFER_REQUEST', { departmentId, text })}
-    >
-      <label>
-        Transfer to department (its staff must accept)
-        <select required value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-          <option value="">Choose…</option>
-          {departments
-            .filter((d) => d._id !== ticket.department?._id)
-            .map((d) => (
-              <option key={d._id} value={d._id}>
-                {d.name}
-              </option>
-            ))}
-        </select>
-      </label>
-    </TextAction>
   );
 }
 
@@ -545,7 +536,6 @@ function TimelineEvent({ item, view, t }) {
   );
 }
 
-/** What the requester can do: answer, confirm or reopen, add information, cancel. */
 /** Closing the ticket, with an optional 1–5 rating and comment (pilot feedback). */
 function ConfirmFix({ t, act, busy }) {
   const [rating, setRating] = useState(null);
@@ -554,17 +544,18 @@ function ConfirmFix({ t, act, busy }) {
     <>
       <fieldset className="rating">
         <legend>{t('rateService')}</legend>
-        <div className="choices-row">
+        {/* Five stars in a row; the chosen one and those before it are lit. */}
+        <div className="stars">
           {[1, 2, 3, 4, 5].map((n) => (
             <button
               key={n}
               type="button"
-              className="chip"
+              className={rating >= n ? 'star lit' : 'star'}
               aria-pressed={rating === n}
               aria-label={t('ratingOf', { n })}
               onClick={() => setRating(rating === n ? null : n)}
             >
-              {'★'.repeat(n)}
+              <span aria-hidden="true">★</span>
             </button>
           ))}
         </div>
@@ -591,7 +582,11 @@ function ConfirmFix({ t, act, busy }) {
   );
 }
 
-function RequesterActions({ ticket, t, act, busy }) {
+/**
+ * What the requester can do: answer a question, confirm the fix (with stars), cancel. Reopening
+ * is not offered (user decision, December 2026): a problem that comes back is a new ticket.
+ */
+function RequesterActions({ ticket, t, act, busy, cancelInWork }) {
   const { actions } = ticket;
   const question = [...ticket.messages].reverse().find((m) => m.kind === 'INFO_REQUEST');
   return (
@@ -622,46 +617,9 @@ function RequesterActions({ ticket, t, act, busy }) {
             <p>{t('autoCloseAt', { date: formatDate(ticket.autoCloseAt, t.locale) })}</p>
           )}
           <ConfirmFix t={t} act={act} busy={busy} />
-          <details>
-            <summary>{t('notFixed')}</summary>
-            <TextAction
-              label={t('reopenReason')}
-              button={t('reopen')}
-              busy={busy}
-              voice
-              onSubmit={(text) => act('REOPEN', { text })}
-            />
-          </details>
         </div>
       )}
-      {ticket.status === 'CLOSED' && actions.includes('REOPEN') && (
-        <details className="callout">
-          <summary>{t('notFixed')}</summary>
-          {ticket.reopenUntil && (
-            <p>{t('reopenUntil', { date: formatDate(ticket.reopenUntil, t.locale) })}</p>
-          )}
-          <TextAction
-            label={t('reopenReason')}
-            button={t('reopen')}
-            busy={busy}
-            voice
-            onSubmit={(text) => act('REOPEN', { text })}
-          />
-        </details>
-      )}
-      {ticket.status !== 'INFO_REQUESTED' && actions.includes('ADD_INFO') && (
-        <details>
-          <summary>{t('addInfo')}</summary>
-          <TextAction
-            label={t('addInfo')}
-            button={t('sendInfo')}
-            busy={busy}
-            voice
-            onSubmit={(text) => act('ADD_INFO', { text })}
-          />
-        </details>
-      )}
-      {actions.includes('CANCEL') && (
+      {actions.includes('CANCEL') && !cancelInWork && (
         <details>
           <summary>{t('cancelTicket')}</summary>
           <TextAction
@@ -678,44 +636,35 @@ function RequesterActions({ ticket, t, act, busy }) {
   );
 }
 
-/** What the department (and admins) can do. */
-function StaffActions({ api, ticket, act, busy, isMine }) {
-  // Someone handling their own ticket confirms, reopens or cancels it as the requester.
-  const actions = isMine
-    ? ticket.actions.filter((a) => !['REOPEN', 'CANCEL'].includes(a))
-    : ticket.actions;
-  const more = ['PRIORITY', 'TRANSFER_REQUEST'].some((a) => actions.includes(a));
+/**
+ * What the department (and admins) can do: start work or cancel a ticket raised by mistake (with
+ * a remark for the employee); once started, resolve, cancel or add an internal note; hand back;
+ * priority. Replies, questions to the employee and transfers are not offered on this page.
+ */
+function StaffActions({ ticket, act, busy, isMine }) {
+  // Someone handling their own ticket confirms it as the requester; cancelling stays here in the
+  // work row (the requester's own cancel is then hidden). No internal note on one's own ticket
+  // either: the submitter never sees internal notes. Reopening is not offered on this page.
+  const actions = isMine ? ticket.actions.filter((a) => a !== 'NOTE') : ticket.actions;
+  const startAction = ['TAKE', 'START'].find((a) => actions.includes(a));
+  // Before work starts: start, or cancel a ticket raised by mistake. Then: resolve, cancel, note.
+  const buttons = startAction
+    ? [{ action: startAction, label: 'Start work', onClick: () => act(startAction) }, CANCEL_BOX]
+    : WORK_BOXES;
+  const items = buttons.filter((item) => actions.includes(item.action));
   return (
     <div className="work">
-      {actions.includes('TAKE') && (
-        <div className="pick-up">
-          <p>Nobody has picked this up yet. Pick it up to start work; it becomes yours.</p>
-          <div className="actions">
-            <button disabled={busy} onClick={() => act('TAKE')}>
-              Pick up this ticket
-            </button>
-          </div>
-        </div>
+      {startAction && startAction === 'TAKE' && (
+        <p className="hint">Nobody has started this yet. Start work and it becomes yours.</p>
       )}
-      {actions.includes('START') && (
-        <div className="actions">
-          <button disabled={busy} onClick={() => act('START')}>
-            Acknowledge and start work
-          </button>
-        </div>
-      )}
-      <Composer actions={actions} act={act} busy={busy} />
-      {actions.includes('REOPEN') && (
-        <details>
-          <summary>Reopen (admin)</summary>
-          <TextAction
-            label="Reason"
-            button="Reopen"
-            busy={busy}
-            rows={2}
-            onSubmit={(text) => act('REOPEN', { text })}
-          />
-        </details>
+      {items.length > 0 && (
+        <WorkButtons
+          key={startAction ?? 'working'}
+          items={items}
+          act={act}
+          busy={busy}
+          wide={Boolean(startAction)}
+        />
       )}
       {actions.includes('RELEASE') && (
         <details>
@@ -728,28 +677,6 @@ function StaffActions({ api, ticket, act, busy, isMine }) {
             rows={2}
             optional
             onSubmit={(text) => act('RELEASE', text ? { text } : {})}
-          />
-        </details>
-      )}
-      {more && (
-        <details>
-          <summary>Priority, transfer</summary>
-          {actions.includes('PRIORITY') && <ChangePriority ticket={ticket} act={act} busy={busy} />}
-          {actions.includes('TRANSFER_REQUEST') && (
-            <RequestTransfer api={api} ticket={ticket} act={act} busy={busy} />
-          )}
-        </details>
-      )}
-      {actions.includes('CANCEL') && (
-        <details>
-          <summary>Cancel ticket (admin)</summary>
-          <TextAction
-            label="Reason"
-            button="Cancel ticket"
-            danger
-            busy={busy}
-            rows={2}
-            onSubmit={(text) => act('CANCEL', { text })}
           />
         </details>
       )}
@@ -822,8 +749,15 @@ export function TicketDetailPage({ api, user, t, id }) {
       </section>
     );
 
-  const staffView = ticket.sla !== undefined || ticket.priority !== undefined;
+  // Clocks are only sent to the people handling the ticket (the requester sees the priority too).
+  const staffView = ticket.sla !== undefined;
   const showWork = staffView && ticket.actions.length > 0;
+  // An admin gives a triage ticket its department here; moving an assigned ticket is not
+  // offered on this page any more (user decision, December 2026).
+  const canRoute = ticket.canRoute && ticket.status === 'TRIAGE';
+  // The department's (and admins') page: description with the recording, then the work. The
+  // employee's own page keeps its Files card (to add a photo) and the history of replies.
+  const deskView = staffView;
   return (
     <VoiceContext.Provider value={voiceContext}>
       <section className="ticket-page" aria-labelledby="ticket-title">
@@ -841,7 +775,7 @@ export function TicketDetailPage({ api, user, t, id }) {
                 <span className="badge restricted">Restricted</span>
               )}
               <SlaBadges sla={ticket.sla} />
-              <PriorityBadge priority={ticket.priority} />
+              <PriorityBadge t={t} priority={ticket.priority} showNormal />
               <StatusBadge t={t} status={ticket.status} staff={staffView && !isMine} />
             </span>
           </div>
@@ -854,7 +788,15 @@ export function TicketDetailPage({ api, user, t, id }) {
 
         <div className="detail-grid">
           <div className="detail-main">
-            {isMine && <RequesterActions ticket={ticket} t={t} act={act} busy={busy} />}
+            {isMine && (
+              <RequesterActions
+                ticket={ticket}
+                t={t}
+                act={act}
+                busy={busy}
+                cancelInWork={showWork}
+              />
+            )}
             {ticket.transfer?.status === 'PENDING' && (
               <TransferDecision ticket={ticket} act={act} busy={busy} />
             )}
@@ -866,7 +808,25 @@ export function TicketDetailPage({ api, user, t, id }) {
               {ticket.privacyFlags?.length > 0 && (
                 <p className="callout">{t('privacyTicketNote')}</p>
               )}
-              <p className="description">{ticket.description}</p>
+              {ticket.recordings?.length > 0 ? (
+                <VoicePlayer
+                  api={api}
+                  t={t}
+                  ticketId={ticket._id}
+                  recordings={ticket.recordings}
+                  description={ticket.description}
+                />
+              ) : (
+                <p className="description">{ticket.description}</p>
+              )}
+              {deskView && ticket.attachments.length > 0 && (
+                // The department's page has no Files card: the employee's files are listed here.
+                <div className="attachments description-files">
+                  {ticket.attachments.map((file) => (
+                    <Attachment key={file.fileId} api={api} ticketId={ticket._id} file={file} />
+                  ))}
+                </div>
+              )}
               {ticket.masked && (
                 <p>
                   <small>
@@ -877,60 +837,71 @@ export function TicketDetailPage({ api, user, t, id }) {
               )}
             </section>
 
-            {(showWork || ticket.canRoute) && (
-              <section className="panel" aria-labelledby="work-title">
+            {!deskView && (
+              <section className="panel" aria-labelledby="files-title">
+                <h3 id="files-title" className="panel-title">
+                  {t('files')}
+                </h3>
+                {ticket.attachments.length === 0 && !ticket.canAttach && <p className="hint">—</p>}
+                {ticket.attachments.length > 0 && (
+                  <div className="attachments">
+                    {ticket.attachments.map((file) => (
+                      <Attachment key={file.fileId} api={api} ticketId={ticket._id} file={file} />
+                    ))}
+                  </div>
+                )}
+                {ticket.canAttach && (
+                  <div className="files-add">
+                    <label className="dropzone">
+                      <input
+                        type="file"
+                        className="sr-only"
+                        accept={FILE_ACCEPT}
+                        disabled={busy}
+                        onChange={addFiles}
+                      />
+                      <span className="dropzone-button">
+                        <Icon name="upload" size={20} /> {t('addFile')}
+                      </span>
+                      <span className="dropzone-note">{t('attachmentsHint')}</span>
+                    </label>
+                    {ticket.canAttachInternal && (
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={internalFile}
+                          onChange={(e) => setInternalFile(e.target.checked)}
+                        />
+                        Internal (department only)
+                      </label>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {(showWork || canRoute) && (
+              <section className="panel work-panel" aria-labelledby="work-title">
                 <h3 id="work-title" className="panel-title">
-                  {ticket.canRoute && !showWork ? 'Routing' : 'Work on this ticket'}
+                  {canRoute && !showWork ? 'Routing' : 'Work on this ticket'}
                 </h3>
                 <div className="work">
                   {showWork && (
-                    <StaffActions api={api} ticket={ticket} act={act} busy={busy} isMine={isMine} />
+                    <StaffActions ticket={ticket} act={act} busy={busy} isMine={isMine} />
                   )}
-                  {ticket.canRoute && (
-                    <RouteTicket api={api} ticket={ticket} run={run} busy={busy} />
-                  )}
+                  {canRoute && <RouteTicket api={api} ticket={ticket} run={run} busy={busy} />}
                 </div>
               </section>
             )}
 
-            <section className="panel" aria-labelledby="files-title">
-              <h3 id="files-title" className="panel-title">
-                {t('files')}
-              </h3>
-              {ticket.attachments.length === 0 && <p className="hint">—</p>}
-              {ticket.attachments.length > 0 && (
-                <div className="attachments">
-                  {ticket.attachments.map((file) => (
-                    <Attachment key={file.fileId} api={api} ticketId={ticket._id} file={file} />
-                  ))}
-                </div>
-              )}
-              {ticket.canAttach && (
-                <div className="inline">
-                  <label className="narrow">
-                    {t('addFile')}
-                    <input type="file" accept={FILE_ACCEPT} disabled={busy} onChange={addFiles} />
-                  </label>
-                  {ticket.canAttachInternal && (
-                    <label className="check">
-                      <input
-                        type="checkbox"
-                        checked={internalFile}
-                        onChange={(e) => setInternalFile(e.target.checked)}
-                      />
-                      Internal (department only)
-                    </label>
-                  )}
-                </div>
-              )}
-            </section>
-
-            <section className="panel" aria-labelledby="history-title">
-              <h3 id="history-title" className="panel-title">
-                {t('history')}
-              </h3>
-              <Timeline ticket={ticket} t={t} staff={staffView && !isMine} />
-            </section>
+            {!deskView && (
+              <section className="panel" aria-labelledby="history-title">
+                <h3 id="history-title" className="panel-title">
+                  {t('history')}
+                </h3>
+                <Timeline ticket={ticket} t={t} staff={false} />
+              </section>
+            )}
           </div>
 
           <aside className="detail-side">
@@ -939,6 +910,14 @@ export function TicketDetailPage({ api, user, t, id }) {
                 {t('details')}
               </h3>
               <dl className="facts">
+                {ticket.summary && (
+                  <>
+                    <dt>{t('ticketSummary')}</dt>
+                    <dd className="facts-summary" lang="en">
+                      {ticket.summary}
+                    </dd>
+                  </>
+                )}
                 <dt>{t('department')}</dt>
                 <dd>
                   {ticket.department?.name ?? t('underReview')}
@@ -995,8 +974,8 @@ export function TicketDetailPage({ api, user, t, id }) {
                 <dd>{formatDate(ticket.createdAt, t.locale)}</dd>
                 {ticket.priority && (
                   <>
-                    <dt>Priority</dt>
-                    <dd>{PRIORITY_LABELS[ticket.priority]}</dd>
+                    <dt>{t('priorityTitle')}</dt>
+                    <dd>{t(priorityKey(ticket.priority))}</dd>
                   </>
                 )}
                 <SlaFacts sla={ticket.sla} t={t} />
@@ -1023,7 +1002,23 @@ export function TicketDetailPage({ api, user, t, id }) {
                 )}
               </dl>
             </section>
-            {ticket.routingInfo && <RoutingExplanation info={ticket.routingInfo} />}
+            {/* The emergency warning always; how it was routed only while an admin must decide. */}
+            {ticket.routingInfo && (
+              <RoutingExplanation info={ticket.routingInfo} details={ticket.status === 'TRIAGE'} />
+            )}
+            {deskView && !isMine && <InternalNotes ticket={ticket} t={t} />}
+            {deskView &&
+              ticket.translation &&
+              !sameWords(ticket.translation, ticket.description) && (
+                <section className="panel" aria-labelledby="translation-title">
+                  <h3 id="translation-title" className="panel-title">
+                    English translation
+                  </h3>
+                  <p className="translation" lang="en">
+                    {ticket.translation}
+                  </p>
+                </section>
+              )}
           </aside>
         </div>
       </section>

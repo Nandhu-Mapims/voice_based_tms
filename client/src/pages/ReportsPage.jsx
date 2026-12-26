@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../icons.jsx';
 import { PRIORITY_LABELS } from '../routing.jsx';
 import { StatusBadge, errorText } from './common.jsx';
+import { StarsView } from './Ratings.jsx';
 
 const TIME_ZONE = 'Asia/Kolkata';
 const DAY = 24 * 60 * 60 * 1000;
@@ -817,6 +818,119 @@ function DepartmentsTab({ report, openDepartment }) {
   );
 }
 
+/** Admin: the stars given in the period, and the staff who resolved those tickets, best first. */
+function StaffRatingsTab({ ratings }) {
+  if (!ratings.count)
+    return (
+      <EmptyState text="No ratings were given in this period. Employees rate a ticket when they close it." />
+    );
+  const staff = ratings.staff ?? [];
+  let rank = 0;
+  return (
+    <div className="rp-overview rp-ratings">
+      <Card
+        title="Ratings given"
+        subtitle={`${plural(ratings.count, 'rating')} from employees closing tickets in this period.`}
+      >
+        <div className="rp-rating-score">
+          <strong>{ratings.average.toFixed(1)}</strong>
+          <StarsView value={ratings.average} label={`${ratings.average} out of 5`} />
+        </div>
+        <Bars
+          total={ratings.count}
+          stacked
+          rows={[5, 4, 3, 2, 1].map((n) => ({
+            key: n,
+            label: `${n} ${n === 1 ? 'star' : 'stars'}`,
+            n: ratings.stars[n - 1],
+            tone: n >= 4 ? 'success' : n === 3 ? 'warning' : 'danger',
+          }))}
+        />
+      </Card>
+      <Card
+        className="rp-span-2"
+        title="Top-rated staff"
+        subtitle={`Credited to whoever resolved the ticket. At least ${ratings.minToRank} ratings to be ranked.`}
+      >
+        <div className="table-wrap rp-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Staff member</th>
+                <th>Average</th>
+                <th>Ratings</th>
+                <th>5 stars</th>
+                <th>1–2 stars</th>
+              </tr>
+            </thead>
+            <tbody>
+              {staff.map((row) => {
+                if (row.ranked) rank += 1;
+                const low = row.stars[0] + row.stars[1];
+                return (
+                  <tr
+                    key={String(row.employee._id)}
+                    className={row.ranked ? undefined : 'rp-unranked'}
+                  >
+                    <td>
+                      {row.ranked ? (
+                        <span className={`rp-rank${rank <= 3 ? ` top-${rank}` : ''}`}>{rank}</span>
+                      ) : (
+                        <span className="rp-rank none" title="Too few ratings to rank">
+                          –
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <span className="rp-person">
+                        <strong>{row.employee.name}</strong>
+                        <small>
+                          {[
+                            row.employee.employeeId,
+                            row.employee.department,
+                            !row.employee.active && 'inactive',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </small>
+                      </span>
+                    </td>
+                    <td>
+                      <span className="rp-rating-cell">
+                        <strong>{row.average.toFixed(1)}</strong>
+                        <StarsView
+                          value={row.average}
+                          size="sm"
+                          label={`${row.average} out of 5`}
+                        />
+                      </span>
+                    </td>
+                    <td>{number(row.count)}</td>
+                    <td>{share(row.stars[4], row.count)}%</td>
+                    <td>
+                      {low ? (
+                        <span className="rp-pill warn">{number(low)}</span>
+                      ) : (
+                        <span className="rp-pill good">None</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {staff.some((row) => !row.ranked) && (
+          <p className="rp-footnote">
+            – : fewer than {ratings.minToRank} ratings in this period, so not ranked yet.
+          </p>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 function slaCell(row) {
   if (row.responseMissed && row.resolutionMissed)
     return <span className="rp-pill bad">Missed both</span>;
@@ -1126,6 +1240,9 @@ export function ReportsPage({ api, user, t, notify }) {
     { id: 'overview', label: 'Overview' },
     { id: 'departments', label: 'Departments', count: report.byDepartment.length },
     { id: 'tickets', label: 'Tickets', count: totals.opened },
+    ...(options.admin
+      ? [{ id: 'ratings', label: 'Staff ratings', count: report.ratings.staff?.length ?? 0 }]
+      : []),
   ];
   const tab = tabs.some((x) => x.id === view.tab) ? view.tab : 'overview';
 
@@ -1245,6 +1362,15 @@ export function ReportsPage({ api, user, t, notify }) {
             detail={`${plural(totals.transfer.transferred, 'accepted transfer')}`}
           />
           <Stat
+            label="Employee rating"
+            value={report.ratings.count ? `${report.ratings.average.toFixed(1)} ★` : '—'}
+            detail={
+              report.ratings.count
+                ? `from ${plural(report.ratings.count, 'rating')}`
+                : 'no ratings in this period'
+            }
+          />
+          <Stat
             label="Re-routed by admin"
             value={percent(totals.routing.overrideRate)}
             detail={`${number(totals.routing.overridden)} of ${number(direct)} sent straight to a department`}
@@ -1284,6 +1410,7 @@ export function ReportsPage({ api, user, t, notify }) {
               }
             />
           )}
+          {tab === 'ratings' && <StaffRatingsTab ratings={report.ratings} />}
           {tab === 'tickets' && (
             <TicketsTab
               key={query}
@@ -1316,6 +1443,12 @@ export function ReportsPage({ api, user, t, notify }) {
             </li>
             <li>Reopened: tickets reopened out of those resolved at least once.</li>
             <li>Moved department: tickets another department accepted from the first one.</li>
+            <li>
+              Employee rating: the stars employees gave when they closed a ticket in the period
+              (rating is optional), credited to the staff member who resolved it.
+              {options.admin &&
+                ` Staff ratings ranks those with at least ${report.ratings.minToRank} ratings.`}
+            </li>
             <li>
               Re-routed by admin: tickets sent straight to a department (by the employee’s choice or
               automatically) that an admin then moved. {number(totals.routing.employee)} were chosen

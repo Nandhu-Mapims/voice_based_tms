@@ -1,4 +1,5 @@
 // Small pieces shared by the employee ticket screens.
+import { useEffect, useRef } from 'react';
 
 export const MAX_FILES = 3;
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -42,3 +43,23 @@ export const fileForm = (file) => {
   form.append('file', file, file.name);
   return form;
 };
+
+/**
+ * Details opened from a list, brought into view: on a phone the list is many screens long, so
+ * they would otherwise open where nobody looks. Give it a key per record. `onClose` adds a way
+ * back to the list.
+ */
+export function Reveal({ onClose, children }) {
+  const ref = useRef(null);
+  useEffect(() => ref.current.scrollIntoView({ block: 'start' }), []);
+  return (
+    <div className="reveal" ref={ref}>
+      {children}
+      {onClose && (
+        <button type="button" className="secondary reveal-close" onClick={onClose}>
+          Close and go back to the list
+        </button>
+      )}
+    </div>
+  );
+}

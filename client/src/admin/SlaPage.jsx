@@ -149,17 +149,6 @@ export function SlaPage({ api, notify }) {
               onChange={(e) => setForm({ ...form, autoClose: e.target.value })}
             />
           </label>
-          <label>
-            Employees may reopen a closed ticket for (days)
-            <input
-              type="number"
-              min="0"
-              max="90"
-              required
-              value={form.reopenWindowDays}
-              onChange={(e) => setForm({ ...form, reopenWindowDays: e.target.value })}
-            />
-          </label>
         </div>
         <p>
           <small>

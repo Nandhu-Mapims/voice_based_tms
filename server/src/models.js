@@ -220,6 +220,12 @@ const routingDetailSchema = new Schema(
     issues: Number,
     location: [String],
     priorityReasons: [String],
+    // The priority the form suggested and the one the employee sent (they may change it, but an
+    // emergency stays urgent). Absent for tickets raised without the form's choice.
+    priorityChoice: {
+      suggested: { type: String, enum: PRIORITIES },
+      chosen: { type: String, enum: PRIORITIES },
+    },
     // It sounded like an emergency: the emergency words found, and whether the classifier said so.
     emergency: { terms: [String], ai: Boolean },
     classifier: Mixed,
@@ -243,6 +249,11 @@ const ticketSchema = new Schema(
     number: { type: String, required: true, unique: true },
     requester: { type: ObjectId, ref: 'Employee', required: true },
     description: { type: String, required: true, maxlength: 5000 },
+    // A short English summary of the description by the AI (routing/summary.js), written after
+    // the ticket is saved; absent when the AI is off, failed, or the text may hold patient details.
+    summary: { type: String, maxlength: 300 },
+    // The whole description in English, from the same AI answer (for staff who read no Tamil).
+    translation: { type: String, maxlength: 4000 },
     languageCode: String,
     location: { type: String, trim: true, maxlength: 200 },
     // Answers to the guided prompts on the intake form; all optional.

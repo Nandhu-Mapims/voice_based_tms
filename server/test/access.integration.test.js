@@ -36,6 +36,7 @@ const EMPLOYEE = new Set([
   'GET /transcribe/status',
   'POST /tickets',
   'POST /tickets/suggest',
+  'POST /tickets/summary',
   'GET /tickets/departments',
   'GET /tickets',
   'GET /tickets/queue-summary',
@@ -46,6 +47,7 @@ const EMPLOYEE = new Set([
   'PATCH /me/notifications',
   'GET /me/profile',
   'PATCH /me/profile',
+  'GET /me/ratings',
 ]);
 
 export function listRoutes(app) {

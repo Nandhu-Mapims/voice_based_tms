@@ -186,7 +186,8 @@ test('there is no assign action: the department picks tickets up', () => {
 });
 
 test('the workflow offers each person only the actions they may take now', () => {
-  // Whoever picked it up does the work, may hand it back, re-prioritise or ask for a transfer.
+  // Whoever picked it up does the work, may hand it back, re-prioritise, ask for a transfer or
+  // cancel a ticket raised by mistake.
   assert.deepEqual(actions(ticket(), 'staff'), [
     'RELEASE',
     'NOTE',
@@ -195,7 +196,9 @@ test('the workflow offers each person only the actions they may take now', () =>
     'RESOLVE',
     'PRIORITY',
     'TRANSFER_REQUEST',
+    'CANCEL',
   ]);
+  assert.ok(!actions(ticket({ status: 'RESOLVED' }), 'staff').includes('CANCEL'));
   assert.deepEqual(actions(ticket(), 'maint'), []);
 
   const waiting = ticket({ status: 'INFO_REQUESTED' });
@@ -225,6 +228,7 @@ test("the department's staff see all its tickets and any of them can pick one up
     'NOTE',
     'PRIORITY',
     'TRANSFER_REQUEST',
+    'CANCEL',
   ]);
   assert.deepEqual(actions(unpicked, 'maint'), [], 'other departments see nothing');
 

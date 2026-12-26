@@ -1,17 +1,29 @@
-// The department step of the intake form: the employee keeps the suggested department, picks
-// another one, or leaves it to the helpdesk when nothing matched. Also "Where?", which fills
+// The department step of the intake form: the suggested department is chosen and highlighted;
+// the employee keeps it or picks another (searchable list); with no suggestion the helpdesk
+// decides unless one is picked. Also "Where?", which fills
 // itself from the description but never replaces what the employee typed.
 import { expect, test } from '@playwright/test';
 import { apiLogin, description, myTickets, signIn } from '../support/helpers.js';
 
-test('the employee changes the suggested department before submitting', async ({ page }) => {
+const departmentButton = (page) => page.getByRole('button', { name: 'Department', exact: true });
+
+/** Opens the department list and picks the department whose name starts with `name`. */
+async function pickDepartment(page, name) {
+  await departmentButton(page).click();
+  await page.getByRole('option', { name: new RegExp(`^${name}`) }).click();
+}
+
+test('the suggested department is chosen and highlighted; the employee may change it', async ({
+  page,
+}) => {
   await signIn(page, 'E2E-E3');
   await description(page).fill('The AC in the dialysis unit is not cooling since morning');
-  await expect(page.locator('.suggested-department')).toContainText('Maintenance');
-  await page.getByText('No, choose another').click();
-  await page
-    .getByRole('combobox', { name: 'Department', exact: true })
-    .selectOption({ label: 'Biomedical engineering – Medical equipment' });
+  const department = departmentButton(page);
+  await expect(department).toContainText('Maintenance');
+  await expect(department).toContainText('Suggested');
+  await expect(department).toHaveClass(/is-suggested/);
+  await pickDepartment(page, 'Biomedical engineering');
+  await expect(department).not.toHaveClass(/is-suggested/);
   await page.getByRole('button', { name: 'Submit issue' }).click();
   await expect(page.locator('#receipt-title')).toContainText('Issue submitted');
   await expect(page.getByText(/Sent to/).locator('..')).toContainText('Biomedical engineering');
@@ -21,17 +33,18 @@ test('the employee changes the suggested department before submitting', async ({
   expect(ticket.status).toBe('ASSIGNED');
 });
 
-test('"No, choose another" needs a department before the ticket is sent', async ({ page }) => {
+test('the department list can be searched and used from the keyboard', async ({ page }) => {
   await signIn(page, 'E2E-E3');
   await description(page).fill('The printer is not printing, paper jam again on the second floor');
-  await expect(page.locator('.suggested-department')).toContainText('IT');
-  await page.getByText('No, choose another').click();
-  await page.getByRole('button', { name: 'Submit issue' }).click();
-  await expect(page.getByRole('alert')).toContainText('Choose a department');
-  await expect(page.locator('#receipt-title')).toHaveCount(0);
-  await page.locator('.department-step').getByText('Not sure', { exact: true }).click();
+  await expect(departmentButton(page)).toContainText('IT');
+  await departmentButton(page).click();
+  await page.getByRole('combobox', { name: 'Search departments' }).fill('sterile');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(departmentButton(page)).toContainText('CSSD');
   await page.getByRole('button', { name: 'Submit issue' }).click();
   await expect(page.locator('#receipt-title')).toContainText('Issue submitted');
+  await expect(page.getByText(/Sent to/).locator('..')).toContainText('CSSD');
 });
 
 test('with no suggestion the ticket goes to the helpdesk unless one is chosen', async ({
@@ -40,7 +53,8 @@ test('with no suggestion the ticket goes to the helpdesk unless one is chosen', 
   await signIn(page, 'E2E-E3');
   await description(page).fill('Something strange keeps happening near the canteen entrance');
   await expect(page.getByText('We could not tell which department')).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Department', exact: true })).toHaveValue('');
+  await expect(departmentButton(page)).toHaveAttribute('data-value', '');
+  await expect(departmentButton(page)).toContainText('Choose a department');
   await page.getByRole('button', { name: 'Submit issue' }).click();
   await expect(page.locator('#receipt-title')).toContainText('Issue submitted');
   await expect(page.getByText(/Sent to/).locator('..')).toContainText('Under review');
@@ -48,13 +62,13 @@ test('with no suggestion the ticket goes to the helpdesk unless one is chosen', 
 
 test('a department chosen before typing is kept when a suggestion arrives', async ({ page }) => {
   await signIn(page, 'E2E-E3');
-  const department = page.getByRole('combobox', { name: 'Department', exact: true });
+  const department = departmentButton(page);
   await expect(department).toBeVisible();
-  await department.selectOption({ label: 'Biomedical engineering – Medical equipment' });
+  await pickDepartment(page, 'Biomedical engineering');
   await description(page).fill('The AC in the recovery ward is not cooling at all today');
-  await expect(page.locator('.suggested-department')).toContainText('Maintenance');
-  await expect(page.getByLabel('No, choose another')).toBeChecked();
-  await expect(department).toHaveValue(/.+/);
+  await expect(page.locator('.suggested-department')).toBeVisible();
+  await expect(department).toContainText('Biomedical engineering');
+  await expect(department).not.toHaveClass(/is-suggested/);
   await page.getByRole('button', { name: 'Submit issue' }).click();
   await expect(page.locator('#receipt-title')).toContainText('Issue submitted');
   await expect(page.getByText(/Sent to/).locator('..')).toContainText('Biomedical engineering');
@@ -71,7 +85,7 @@ test('"Where?" follows the description, but a place the employee typed is kept',
   await expect(where).toHaveValue('Ward 7');
   await where.fill('Main lobby');
   await description(page).fill('The computer in bed 4 area is not starting since morning');
-  await expect(page.locator('.suggested-department')).toContainText('IT');
+  await expect(departmentButton(page)).toContainText('IT');
   await expect(where).toHaveValue('Main lobby');
 });
 
@@ -83,7 +97,7 @@ test('a report that sounds like an emergency says to call first, and can still b
   const notice = page.locator('.emergency-notice');
   await expect(notice).toContainText('Call first');
   await expect(notice).toContainText('A ticket does not bring help by itself');
-  await expect(page.locator('.suggested-department')).toContainText('Electrical maintenance');
+  await expect(departmentButton(page)).toContainText('Electrical maintenance');
   await page.getByRole('button', { name: 'Submit issue' }).click();
   await expect(page.locator('#receipt-title')).toContainText('Issue submitted');
 });
@@ -95,7 +109,7 @@ test('a report with problems for two departments is sent as two linked tickets',
   await description(page).fill(
     'The printer in the billing office is not printing and the toilet there is not cleaned',
   );
-  await expect(page.locator('.suggested-department')).toContainText('IT');
+  await expect(departmentButton(page)).toContainText('IT');
   const extra = page.locator('.also-departments label.chip', { hasText: 'Housekeeping' });
   await expect(extra.locator('input')).toBeChecked();
   await expect(page.getByText('sent as 2 linked tickets')).toBeVisible();

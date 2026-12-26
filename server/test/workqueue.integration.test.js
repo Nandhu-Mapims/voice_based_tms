@@ -93,7 +93,7 @@ test('the pilot path: picked up, a question, a rejected fix and closure', { skip
   const firstDue = new Date(asStaff.sla.responseDueAt);
   const asRequester = await view(id, 'EMP1');
   assert.equal(asRequester.sla, undefined);
-  assert.equal(asRequester.priority, undefined);
+  assert.equal(asRequester.priority, asStaff.priority, 'the requester sees the priority too');
 
   // A priority change needs a reason, is recorded with old and new value, and moves the due time.
   assert.equal((await act(id, 'ITA', 'PRIORITY', { priority: 'URGENT' })).status, 400);
@@ -219,6 +219,23 @@ test(
     assert.equal(String(example.department), ids.maint);
   },
 );
+
+test('internal notes never reach whoever raised the ticket, staff included', { skip }, async () => {
+  // An IT technician reports a fault in their own department; a colleague writes a note.
+  const own = await submit('The printer near the IT desk is not printing', tokens.TECH1);
+  assert.equal(own.department?.name, 'IT');
+  await ok(act(own._id, 'ITA', 'NOTE', { text: 'Toner ordered from stores' }));
+  await ok(act(own._id, 'ADMIN1', 'NOTE', { text: 'Vendor visit on Monday' }));
+
+  const colleague = await view(own._id, 'ITA');
+  assert.deepEqual(
+    colleague.messages.filter((m) => m.kind === 'NOTE').map((m) => m.body),
+    ['Toner ordered from stores', 'Vendor visit on Monday'],
+  );
+  const submitter = await view(own._id, 'TECH1');
+  assert.equal(submitter.messages.filter((m) => m.internal).length, 0);
+  assert.ok(!JSON.stringify(submitter).includes('Toner ordered'));
+});
 
 test('a restricted ticket is read only by its department', { skip }, async () => {
   const { _id: id } = await submit('My salary for November was paid short');
@@ -386,7 +403,11 @@ test(
         who,
       );
       const detail = await view(id, who);
-      assert.deepEqual(detail.actions, ['TAKE', 'NOTE', 'PRIORITY', 'TRANSFER_REQUEST'], who);
+      assert.deepEqual(
+        detail.actions,
+        ['TAKE', 'NOTE', 'PRIORITY', 'TRANSFER_REQUEST', 'CANCEL'],
+        who,
+      );
       assert.ok(detail.sla, 'staff see the clocks');
     }
     assert.equal(await view(id, 'MTA'), 404, 'another department sees nothing');

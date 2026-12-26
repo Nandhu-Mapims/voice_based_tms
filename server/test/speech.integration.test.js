@@ -4,7 +4,9 @@
 // Skipped unless TEST_MONGO_URI is set (see README). Tests run in order and share state.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
 import { Ticket, TranscriptionLog } from '../src/models.js';
+import { deleteUnusedRecordings } from '../src/speech/recordings.js';
 import { SpeechError } from '../src/speech/sarvam.js';
 import { fixture, silentWav } from './audio-fixtures.js';
 import { skipWithoutMongo, startTestApi } from './support.js';
@@ -181,6 +183,49 @@ test('the ticket language comes from the employee’s own recordings', { skip },
 
   const bad = await create(tokens.e1, { transcriptionIds: ['x'] }, 'voice-ticket-0004');
   assert.equal(bad.status, 400);
+});
+
+test('the recordings stay with the ticket, for those who may open it', { skip }, async () => {
+  const files = mongoose.connection.db.collection('recordings.files');
+  const ticket = await Ticket.findOne({ clientRequestId: 'voice-ticket-0001' }).lean();
+  const detail = (await api.call('GET', `/tickets/${ticket._id}`, { token: tokens.e1 })).data;
+  // In the order they were recorded.
+  assert.deepEqual(
+    detail.recordings.map((r) => r.id),
+    [ids.tamil, ids.english],
+  );
+  assert.ok(detail.recordings.every((r) => r.seconds > 2.5));
+  assert.ok(
+    detail.recordings.every((r) => r.words === null),
+    'the fake gave no word timings',
+  );
+  assert.equal(await files.countDocuments({ 'metadata.ticket': ticket._id }), 2);
+
+  const path = `/tickets/${ticket._id}/recordings/${ids.tamil}`;
+  const audio = await api.call('GET', path, { token: tokens.e1, raw: true });
+  assert.equal(audio.status, 200);
+  assert.equal(audio.headers.get('content-type'), 'audio/webm');
+  assert.match(audio.headers.get('cache-control'), /no-store/);
+  const bytes = Buffer.from(await audio.data.arrayBuffer());
+  assert.ok(bytes.equals(fixture('edge-tone-3s.webm')), 'the exact recording comes back');
+
+  // Someone who may not open the ticket, or a recording of another ticket, gets nothing.
+  assert.equal((await api.call('GET', path, { token: tokens.e2 })).status, 404);
+  const elsewhere = await Ticket.findOne({ clientRequestId: 'voice-ticket-0002' }).lean();
+  const wrong = `/tickets/${elsewhere._id}/recordings/${ids.tamil}`;
+  assert.equal((await api.call('GET', wrong, { token: tokens.e2 })).status, 404);
+  assert.equal(
+    (await api.call('GET', `/tickets/${ticket._id}/recordings/x`, { token: tokens.e1 })).status,
+    404,
+  );
+
+  // Recordings never used on a ticket are deleted after a day; linked ones stay.
+  const unused = await files.countDocuments({ 'metadata.ticket': { $exists: false } });
+  assert.ok(unused > 0);
+  assert.equal(await deleteUnusedRecordings(new Date()), 0, 'nothing is a day old yet');
+  const removed = await deleteUnusedRecordings(new Date(Date.now() + 26 * 3_600_000));
+  assert.equal(removed, unused);
+  assert.equal(await files.countDocuments({}), 2);
 });
 
 test('admins set keyterms, which are sent with each recording', { skip }, async () => {

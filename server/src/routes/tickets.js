@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -23,22 +22,28 @@ import { privacyFlags } from '../privacy.js';
 import { emergencySettings } from '../routing/emergency.js';
 import { isStaffed, staffedDepartments } from '../routing/staff.js';
 import {
+  employeePriority,
   employeeRouting,
   failedRouting,
   intakeDepartments,
   routeTicket,
+  routingSettings,
   suggestForText,
 } from '../routing/service.js';
+import { askSummary } from '../routing/summary.js';
+import { PRIORITIES } from '../routing/engine.js';
 import { overdueFilter, resumeClock, slaContext, slaView, startClock } from '../sla/service.js';
+import { linkRecordings, openRecording } from '../speech/recordings.js';
 import { usableTranscriptions } from '../speech/service.js';
 import { queueFilter, relationTo, sameId, visibleTicket, workAccess } from '../tickets/access.js';
 import { applyAction, recordRoutingExample } from '../tickets/actions.js';
 import { RESTRICTED_TEXT, ticketDetail } from '../tickets/detail.js';
+import { nextTicketNumber } from '../tickets/numbers.js';
 
 const LIST_FIELDS =
-  'number description languageCode location status routing serviceStopped category department requester restricted createdAt updatedAt';
-// Staff also see priority, clocks, delegation, transfers and why a ticket waits in triage.
-const QUEUE_FIELDS = `${LIST_FIELDS} priority routingDetail.reason assignee sla transfer.status transfer.toDepartment`;
+  'number description languageCode location status routing serviceStopped priority category department requester restricted createdAt updatedAt';
+// Staff also see clocks, delegation, transfers and why a ticket waits in triage.
+const QUEUE_FIELDS = `${LIST_FIELDS} routingDetail.reason assignee sla transfer.status transfer.toDepartment`;
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
 // One report may go to this many departments: a ticket each, linked to one another.
 const MAX_DEPARTMENTS_PER_REPORT = 3;
@@ -101,10 +106,6 @@ const attachmentUpload = multer({
 });
 const attachmentBucket = () =>
   new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: 'attachments' });
-
-function newTicketNumber() {
-  return `TKT-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-}
 
 function optionalChoice(value, choices, name) {
   if (value === undefined || value === null || value === '') return undefined;
@@ -187,6 +188,24 @@ export function ticketRoutes({
 }) {
   const router = express.Router();
   const aiAllowance = allowance(classifierLimit, 10 * 60 * 1000);
+  const summaryAllowance = allowance(classifierLimit, 10 * 60 * 1000);
+
+  // The English summary for the department, written after the ticket is saved so submitting
+  // never waits for the AI. Usually answered from the cache: the form asked for the same text.
+  async function summariseTickets(ids, text) {
+    try {
+      if (typeof routingClassifier?.summarize !== 'function') return;
+      if (!(await routingSettings()).classifier?.enabled) return;
+      const { summary, translation } = await askSummary(routingClassifier, text, logger);
+      if (summary)
+        await Ticket.updateMany(
+          { _id: { $in: ids }, summary: { $exists: false } },
+          { $set: { summary, ...(translation && { translation }) } },
+        );
+    } catch (err) {
+      logger?.warn({ alert: 'classifier', err: err?.message }, 'ticket summary not saved');
+    }
+  }
 
   router.post(
     '/tickets',
@@ -266,6 +285,8 @@ export function ticketRoutes({
           ? 'VOICE'
           : (optionalChoice(body.source, ['VOICE', 'TEXT'], 'source') ?? 'TEXT'),
       };
+      // The priority the employee confirmed or changed on the form (the SLA targets follow it).
+      const chosenPriority = optionalChoice(body.priority, PRIORITIES, 'Priority');
 
       const flags = privacyFlags(`${description}
 ${fields.location ?? ''}`);
@@ -291,6 +312,7 @@ ${fields.location ?? ''}`);
         logger?.error({ err, alert: 'routing' }, 'ticket routing failed; sent to triage');
         route = failedRouting(err, { serviceStopped: fields.serviceStopped });
       }
+      route = employeePriority(route, chosenPriority);
       const now = new Date();
       const targets = chosenDepartments.length ? chosenDepartments : [null];
 
@@ -304,7 +326,7 @@ ${fields.location ?? ''}`);
         }
         const ticketRoute = department ? await employeeRouting(route, department, { now }) : route;
         const ticket = new Ticket({
-          number: newTicketNumber(),
+          number: await nextTicketNumber(),
           requester,
           ...fields,
           // The recordings belong to the first ticket; the others carry the same text.
@@ -347,10 +369,18 @@ ${fields.location ?? ''}`);
         first.group = first._id;
         await Ticket.updateOne({ _id: first._id }, { $set: { group: first._id } });
       }
-      if (recordings.length && created)
+      if (recordings.length && created) {
         await TranscriptionLog.updateMany(
           { _id: { $in: fields.voice.transcriptions }, ticket: { $exists: false } },
           { $set: { ticket: first._id } },
+        );
+        // The audio is kept with the ticket, so the department can hear what was said.
+        await linkRecordings(first._id, fields.voice.transcriptions);
+      }
+      if (created)
+        void summariseTickets(
+          tickets.map((t) => t._id),
+          description,
         );
       res.status(created && !existing ? 201 : 200).json(await detailFor(first, req.employee));
     }),
@@ -367,12 +397,22 @@ ${fields.location ?? ''}`);
       // Shown whenever the rules point to one department, whatever the routing mode; when they
       // are unsure, the AI classifier's suggestion (if it is on), within the employee's limit.
       const employeeId = String(req.employee._id);
-      const { department, category, source, alternative, more, location, emergency, asked } =
-        await suggestForText(text, {
-          classifier: routingClassifier,
-          logger,
-          allowClassifier: aiAllowance.left(employeeId),
-        });
+      const {
+        department,
+        category,
+        source,
+        alternative,
+        more,
+        location,
+        emergency,
+        priority,
+        asked,
+        aiUnavailable,
+      } = await suggestForText(text, {
+        classifier: routingClassifier,
+        logger,
+        allowClassifier: aiAllowance.left(employeeId),
+      });
       if (asked) aiAllowance.use(employeeId);
       res.json({
         department,
@@ -387,9 +427,35 @@ ${fields.location ?? ''}`);
         location,
         // Sounds like an emergency: the form shows whom to call now, besides the ticket.
         emergency: emergency ? { ...emergency, ...(await emergencySettings()) } : null,
+        // The priority a ticket with this text would get: preselected, the employee may change it.
+        priority,
         // The form warns the employee to take patient details out before sending.
         privacy: privacyFlags(text),
+        // The AI was asked but did not answer (busy or slow): the form asks once more shortly.
+        aiUnavailable: aiUnavailable || undefined,
       });
+    }),
+  );
+
+  // A short English summary of the text, shown under it on the intake form. Only when the AI is
+  // on (admin Routing page) and within the employee's limit; text with possible patient details
+  // is not sent. Not stored: the ticket keeps the employee's own words. POST keeps text out of logs.
+  router.post(
+    '/tickets/summary',
+    requireAuth,
+    wrap(async (req, res) => {
+      const text = optionalText(req.body?.text, 5000, 'Text') ?? '';
+      if (text.length < 10) return res.json({ summary: null, reason: 'TOO_SHORT' });
+      if (typeof routingClassifier?.summarize !== 'function')
+        return res.json({ summary: null, reason: 'UNAVAILABLE' });
+      const settings = await routingSettings();
+      if (!settings.classifier?.enabled) return res.json({ summary: null, reason: 'UNAVAILABLE' });
+      const employeeId = String(req.employee._id);
+      if (!summaryAllowance.left(employeeId)) return res.json({ summary: null, reason: 'LIMIT' });
+      const result = await askSummary(routingClassifier, text, logger);
+      if (result.reason !== 'PRIVACY') summaryAllowance.use(employeeId);
+      // The form shows the summary only; the translation is for the ticket.
+      res.json(result.summary ? { summary: result.summary } : result);
     }),
   );
 
@@ -722,6 +788,26 @@ ${fields.location ?? ''}`);
         'Cache-Control': 'private, no-store',
       });
       await pipeline(attachmentBucket().openDownloadStream(attachment.fileId), res);
+    }),
+  );
+
+  // The employee's recording, for whoever may read the ticket (never a masked admin).
+  router.get(
+    '/tickets/:id/recordings/:recordingId',
+    requireAuth,
+    wrap(async (req, res) => {
+      const { ticket, relation } = await visibleTicket(req.params.id, req.employee);
+      const recording = relation.masked
+        ? null
+        : await openRecording(ticket, req.params.recordingId);
+      if (!recording) throw new HttpError(404, 'Recording not found');
+      res.set({
+        'Content-Type': recording.mediaType,
+        'Content-Length': String(recording.length),
+        'Content-Disposition': 'inline',
+        'Cache-Control': 'private, no-store',
+      });
+      await pipeline(recording.stream(), res);
     }),
   );
 

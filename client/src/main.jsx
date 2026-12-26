@@ -96,20 +96,23 @@ function NavLink({ item, current, t }) {
   );
 }
 
-// Light or dark: the person's choice on this device, else the device's own setting.
-function initialTheme() {
-  const saved = localStorage.getItem(THEME_KEY);
-  if (saved === 'light' || saved === 'dark') return saved;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+// Light for everyone, whatever the device's own setting; dark only when the person chose it here.
+const THEME_COLORS = { light: '#f5f6fb', dark: '#0a0d1a' }; // --bg-main, for the browser's own bar
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const meta = (name) => document.querySelector(`meta[name="${name}"]`);
+  // "only light" also stops a phone's browser from darkening the page by itself.
+  meta('color-scheme')?.setAttribute('content', theme === 'dark' ? 'dark' : 'only light');
+  meta('theme-color')?.setAttribute('content', THEME_COLORS[theme]);
 }
-document.documentElement.dataset.theme = initialTheme();
+applyTheme(localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light');
 
 function useTheme() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme);
   const toggle = useCallback(() => {
     setTheme((current) => {
       const next = current === 'dark' ? 'light' : 'dark';
-      document.documentElement.dataset.theme = next;
+      applyTheme(next);
       localStorage.setItem(THEME_KEY, next);
       return next;
     });
@@ -117,8 +120,15 @@ function useTheme() {
   return [theme, toggle];
 }
 
-function ThemeToggle({ t, theme, onToggle }) {
+function ThemeToggle({ t, theme, onToggle, withText }) {
   const dark = theme === 'dark';
+  if (withText)
+    return (
+      <button type="button" className="secondary" onClick={onToggle}>
+        <Icon name={dark ? 'sun' : 'moon'} size={18} />
+        <span>{dark ? t('themeLight') : t('themeDark')}</span>
+      </button>
+    );
   return (
     <button
       type="button"
@@ -225,6 +235,14 @@ function App() {
       .then(setUser)
       .catch((err) => err.status !== 401 && endSession(err.message));
   }, [api, token, user, endSession]);
+
+  // The open menu closes with Escape, like any other pop-up.
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onKey = (event) => event.key === 'Escape' && setMenuOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   // The unread count: on each page change, when alerts are read, and every minute.
   useEffect(() => {
@@ -358,6 +376,7 @@ function App() {
         )}
         <div className="drawer-footer">
           <LanguagePicker t={t} onChange={setLanguage} />
+          <ThemeToggle t={t} theme={theme} onToggle={toggleTheme} withText />
           <button type="button" className="secondary" onClick={signOut}>
             <Icon name="logout" size={18} />
             <span>{t('signOut')}</span>
@@ -387,7 +406,7 @@ function App() {
           <div className="topbar-right">
             <LanguagePicker t={t} onChange={setLanguage} />
             <ThemeToggle t={t} theme={theme} onToggle={toggleTheme} />
-            <div className="user-chip">
+            <a className="user-chip" href="#/account" title={t('navAccount')}>
               <span className="avatar" aria-hidden="true">
                 {initials(user.name)}
               </span>
@@ -396,7 +415,7 @@ function App() {
                 <span className="who-sep"> · </span>
                 <span className="who-id">{user.employeeId}</span>
               </p>
-            </div>
+            </a>
             <button type="button" className="ghost sign-out" onClick={signOut}>
               <Icon name="logout" size={18} />
               <span>{t('signOut')}</span>
@@ -406,9 +425,17 @@ function App() {
 
         <main key={route.key} className="content">
           {message && (
-            <p className="notice" role="status">
-              {message}
-            </p>
+            <div className="notice toast">
+              <span role="status">{message}</span>
+              <button
+                type="button"
+                className="ghost"
+                aria-label={t('closeMessage')}
+                onClick={() => setMessage('')}
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
           )}
           {content}
         </main>

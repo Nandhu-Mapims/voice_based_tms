@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
 import { formatDate } from '../api.js';
+import { Reveal } from '../pages/common.jsx';
+import { RatingSummary } from '../pages/Ratings.jsx';
+import { translator } from '../i18n.js';
+
+// Admin screens are in English.
+const english = translator('en');
 
 function SignInSupport({ api, employee, notify, onChanged }) {
   const [resetReason, setResetReason] = useState('');
@@ -185,6 +191,12 @@ function EmployeeDetail({ api, id, notify, onChanged }) {
         <dt>Open tickets picked up</dt>
         <dd>{employee.openTickets}</dd>
       </dl>
+
+      <section className="employee-ratings" aria-labelledby="employee-ratings-title">
+        <h4 id="employee-ratings-title">Ratings from employees</h4>
+        <p className="hint">Stars given when closing tickets this person resolved.</p>
+        <RatingSummary t={english} ratings={employee.ratings} />
+      </section>
 
       <form
         onSubmit={(event) => {
@@ -480,6 +492,17 @@ export function EmployeesPage({ api, notify }) {
         <button>Search</button>
       </form>
 
+      {selected && (
+        <Reveal key={selected} onClose={() => setSelected(null)}>
+          <EmployeeDetail
+            api={api}
+            id={selected}
+            notify={notify}
+            onChanged={() => setVersion((v) => v + 1)}
+          />
+        </Reveal>
+      )}
+
       {result && (
         <>
           <p>
@@ -532,15 +555,6 @@ export function EmployeesPage({ api, notify }) {
             </button>
           </div>
         </>
-      )}
-      {selected && (
-        <EmployeeDetail
-          key={selected}
-          api={api}
-          id={selected}
-          notify={notify}
-          onChanged={() => setVersion((v) => v + 1)}
-        />
       )}
     </section>
   );

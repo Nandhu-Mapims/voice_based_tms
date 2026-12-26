@@ -99,6 +99,10 @@
         "system ups",
         "computer ups",
         "ups battery",
+        "central ups",
+        "main ups",
+        "ups room",
+        "ups alarm",
         "system hang",
         "system not working",
         "system slow"
@@ -116,7 +120,10 @@
         "lan cable",
         "no connection",
         "not connecting",
-        "server down"
+        "server down",
+        "intercom",
+        "epabx",
+        "இன்டர்காம்"
       ]
     },
     {
@@ -220,10 +227,7 @@
         "mcb",
         "tripping",
         "சுவிட்ச்",
-        "பிளக்",
-        "central ups",
-        "main ups",
-        "ups room"
+        "பிளக்"
       ]
     },
     {

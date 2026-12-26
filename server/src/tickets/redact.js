@@ -2,6 +2,7 @@
 import mongoose from 'mongoose';
 import { recordAudit } from '../audit.js';
 import { Ticket } from '../models.js';
+import { deleteTicketRecordings } from '../speech/recordings.js';
 
 export const REMOVED_TEXT =
   '[Removed by the helpdesk administrator: this text contained details that must not be stored here.]';
@@ -26,6 +27,8 @@ export async function redactTicket({
   const removed = [];
   if (description) {
     ticket.description = REMOVED_TEXT;
+    ticket.summary = undefined;
+    ticket.translation = undefined;
     removed.push('description');
   }
   for (const id of messages) {
@@ -54,6 +57,11 @@ export async function redactTicket({
   }
   const gone = new Set(files.map((file) => String(file.fileId)));
   ticket.attachments = ticket.attachments.filter((a) => !gone.has(String(a.fileId)));
+  // The recordings hold the same words as the description: they go with it.
+  if (description) {
+    const recordings = await deleteTicketRecordings(ticket);
+    if (recordings) removed.push(`${recordings} recording(s)`);
+  }
   ticket.privacyFlags = undefined;
   ticket.events.push({ action: 'REDACTED', note: reason, internal: true });
   await ticket.save();

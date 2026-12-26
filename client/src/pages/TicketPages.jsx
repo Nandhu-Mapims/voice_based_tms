@@ -152,7 +152,10 @@ function MyTicketRow({ t, ticket, now }) {
       <a className="mt-link" href={`#/ticket/${ticket._id}`}>
         <span className="mt-top">
           <span className="ticket-number mt-number">{ticket.number}</span>
-          <StatusBadge t={t} status={ticket.status} />
+          <span className="mt-badges">
+            <PriorityBadge t={t} priority={ticket.priority} showNormal />
+            <StatusBadge t={t} status={ticket.status} />
+          </span>
         </span>
         <span className="clamp mt-title">{ticket.description}</span>
         <span className="mt-meta">
@@ -177,7 +180,7 @@ function MyTicketRow({ t, ticket, now }) {
             </span>
           )}
           {ticket.serviceStopped === 'YES' && (
-            <span className="q-stopped">{t('serviceStopped')}</span>
+            <span className="q-flag stopped">{t('serviceStopped')}</span>
           )}
         </span>
         {needsYou && (
@@ -395,21 +398,6 @@ function age(date, now) {
   return new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
 
-/** The next target of a running ticket: what is due, by when, and how close it is. */
-function dueOf(ticket, now) {
-  const sla = ticket.slaState;
-  if (!sla || sla.paused || !['ASSIGNED', 'IN_PROGRESS'].includes(ticket.status)) return null;
-  const respond = !sla.firstResponseAt;
-  const at = respond ? sla.responseDueAt : sla.resolutionDueAt;
-  if (!at) return null;
-  const left = new Date(at) - now;
-  const what = respond ? 'Response' : 'Resolution';
-  if (left < 0) return { tone: 'bad', text: `${what} overdue by ${span(left)}`, at };
-  if (left < 2 * HOUR)
-    return { tone: 'soon', text: `${respond ? 'Respond' : 'Resolve'} within ${span(left)}`, at };
-  return { tone: 'ok', text: `${respond ? 'Respond' : 'Resolve'} by ${formatDate(at)}`, at };
-}
-
 const dueTime = (ticket) => {
   const sla = ticket.slaState;
   const at = sla && (sla.firstResponseAt ? sla.resolutionDueAt : sla.responseDueAt);
@@ -441,31 +429,78 @@ function matches(ticket, words) {
   return words.every((word) => text.includes(word));
 }
 
+/** "Overdue 20 days" / "Due in 45 min" / "Due 5 Dec, 4:00 pm", and which target it is. */
+// "24 Dec, 7:40 pm": short enough for one line on a phone.
+const shortDate = (date) =>
+  new Date(date).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+function dueOf(ticket, now) {
+  const sla = ticket.slaState;
+  if (!sla || sla.paused || !['ASSIGNED', 'IN_PROGRESS'].includes(ticket.status)) return null;
+  const respond = !sla.firstResponseAt;
+  const at = respond ? sla.responseDueAt : sla.resolutionDueAt;
+  if (!at) return null;
+  const left = new Date(at) - now;
+  const what = respond ? 'Response' : 'Resolution';
+  if (left < 0) return { tone: 'bad', what, text: `Overdue ${span(left)}`, at };
+  if (left < 2 * HOUR) return { tone: 'soon', what, text: `Due in ${span(left)}`, at };
+  return { tone: 'ok', what, text: `Due ${shortDate(at)}`, at };
+}
+
 function QueueRow({ t, ticket, now, canPickUp, picking, onPickUp }) {
   const sla = ticket.slaState;
   const due = dueOf(ticket, now);
   const unpicked = !ticket.assignee && WORKING.includes(ticket.status);
   const priority = (ticket.priority ?? 'NORMAL').toLowerCase();
+  // The card's edge: how pressing it is (late, nearly late, urgent, high).
+  const tone =
+    due?.tone === 'bad' || priority === 'urgent'
+      ? 'bad'
+      : due?.tone === 'soon' || priority === 'high'
+        ? 'soon'
+        : 'calm';
+  const flags = [
+    <PriorityBadge key="priority" priority={ticket.priority ?? 'NORMAL'} showNormal />,
+    sla?.escalationLevel > 0 && (
+      <span key="escalated" className="q-flag escalated">
+        Escalated L{sla.escalationLevel}
+      </span>
+    ),
+    ticket.serviceStopped === 'YES' && (
+      <span key="stopped" className="q-flag stopped">
+        Service stopped
+      </span>
+    ),
+    ticket.restricted && (
+      <span key="restricted" className="q-flag">
+        Restricted
+      </span>
+    ),
+    ticket.transfer?.status === 'PENDING' && (
+      <span key="transfer" className="q-flag">
+        Transfer → {ticket.transfer.toDepartment?.name}
+      </span>
+    ),
+    sla?.paused && (
+      <span key="paused" className="q-flag">
+        Clock paused
+      </span>
+    ),
+  ].filter(Boolean);
   return (
-    <li className={`q-item p-${priority}`}>
+    <li className={`q-item tone-${tone}`}>
       <a className="q-link" href={`#/ticket/${ticket._id}`}>
         <span className="q-top">
-          <strong className="ticket-number q-number">{ticket.number}</strong>
-          <span className="badges">
-            {ticket.restricted && <span className="badge restricted">Restricted</span>}
-            {ticket.transfer?.status === 'PENDING' && (
-              <span className="badge transfer">
-                Transfer → {ticket.transfer.toDepartment?.name}
-              </span>
-            )}
-            {sla?.escalationLevel > 0 && (
-              <span className="badge escalated">Escalated L{sla.escalationLevel}</span>
-            )}
-            {sla?.paused && <span className="badge paused">Clock paused</span>}
-            <PriorityBadge priority={ticket.priority} />
-            {unpicked && <span className="badge unpicked">Not picked</span>}
-            {/* "Assigned" only repeats "Not picked". */}
-            {!(unpicked && ticket.status === 'ASSIGNED') && (
+          <span className="ticket-number q-number">{ticket.number}</span>
+          <span className="q-state">
+            {unpicked && ticket.status === 'ASSIGNED' ? (
+              <span className="badge unpicked">Not picked</span>
+            ) : (
               <StatusBadge t={t} status={ticket.status} staff />
             )}
           </span>
@@ -476,40 +511,46 @@ function QueueRow({ t, ticket, now, canPickUp, picking, onPickUp }) {
             <Icon name="building" size={15} />
             {ticket.department?.name ?? 'No department yet'}
           </span>
-          {ticket.requester && (
-            <span>
-              <Icon name="user" size={15} />
-              {ticket.requester.name}
-            </span>
-          )}
           {ticket.location && (
             <span>
               <Icon name="pin" size={15} />
               {ticket.location}
             </span>
           )}
-          <span title={formatDate(ticket.createdAt, t.locale)}>
-            <Icon name="clock" size={15} />
-            {age(ticket.createdAt, now)}
-          </span>
-          {ticket.assignee && (
+          {ticket.requester && (
             <span>
+              <Icon name="user" size={15} />
+              {ticket.requester.name}
+            </span>
+          )}
+          {ticket.assignee && (
+            <span className="q-with">
               <Icon name="check" size={15} />
               With {ticket.assignee.name}
             </span>
           )}
-          {ticket.serviceStopped === 'YES' && <span className="q-stopped">Service stopped</span>}
+          <span title={formatDate(ticket.createdAt, t.locale)}>
+            <Icon name="calendar" size={15} />
+            {age(ticket.createdAt, now)}
+          </span>
         </span>
         {ticket.status === 'TRIAGE' && ticket.routingDetail?.reason && (
           <small className="triage-reason">{REASON_TEXT[ticket.routingDetail.reason]}</small>
         )}
       </a>
-      {(due || canPickUp) && (
-        <div className="q-side">
+      {(flags.length > 0 || due || canPickUp) && (
+        <div className="q-foot">
+          {flags.length > 0 && <span className="q-flags">{flags}</span>}
           {due && (
-            <span className={`q-due ${due.tone}`} title={formatDate(due.at, t.locale)}>
+            <span
+              className={`q-due ${due.tone}`}
+              title={`${due.what} target: ${formatDate(due.at, t.locale)}`}
+            >
               <Icon name={due.tone === 'bad' ? 'alert' : 'clock'} size={15} />
-              {due.text}
+              <span>
+                {due.text}
+                <span className="q-due-what"> · {due.what.toLowerCase()}</span>
+              </span>
             </span>
           )}
           {canPickUp && (
@@ -627,13 +668,20 @@ export function QueuePage({ api, user, t, notify }) {
         <div>
           <h2 id="queue-title">{t('navQueue')}</h2>
           <p>
-            {isAdmin ? 'All departments' : 'Tickets for the departments you work in'} · Updated{' '}
-            {loadedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}
+            {isAdmin ? 'All departments' : 'Your departments'} ·{' '}
+            <span className="nowrap">
+              Updated {loadedAt.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}
+            </span>
           </p>
         </div>
-        <button type="button" className="secondary" onClick={reload}>
+        <button
+          type="button"
+          className="secondary q-refresh"
+          onClick={reload}
+          aria-label={t('refresh')}
+        >
           <Icon name="refresh" size={18} />
-          {t('refresh')}
+          <span>{t('refresh')}</span>
         </button>
       </header>
 
@@ -677,7 +725,7 @@ export function QueuePage({ api, user, t, notify }) {
             value={inMore ? view : ''}
             onChange={(e) => e.target.value && set({ view: e.target.value })}
           >
-            <option value="">—</option>
+            <option value="">Choose…</option>
             {MORE_VIEWS.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.label}
